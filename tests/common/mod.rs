@@ -8,12 +8,12 @@ use std::{future::Future, pin::pin};
 use io_free::{
     buffer::ReadBuffer,
     process::{ProcessCommand, ProcessExec, ProcessOutput},
-    pump::Pump,
+    pump::{Pump, PumpState},
     vocab,
 };
 
 vocab! {
-    Test, TestYield, TestReply {
+    Test, TestYield, TestOutput {
         Exec(ProcessExec),
     }
 }
@@ -28,16 +28,22 @@ pub fn run<F: Future>(
     let mut pump = Pump::<Test, _, _>::new(coroutine, ReadBuffer::new(1, 1));
     let mut runs = Vec::new();
 
-    while let Some((ask, answer)) = pump.resume() {
-        match ask {
-            TestYield::Exec(command) => {
-                answer.reply(TestReply::Exec(exec(&command)));
-                runs.push(command);
-            }
+    let output = loop {
+        match pump.resume() {
+            PumpState::Yielded {
+                request: ask,
+                answer,
+            } => match ask {
+                TestYield::Exec(command) => {
+                    answer.reply(TestOutput::Exec(exec(&command)));
+                    runs.push(command);
+                }
+            },
+            PumpState::Complete(output) => break output,
         }
-    }
+    };
 
-    (pump.output(), runs)
+    (output, runs)
 }
 
 /// Runs `coroutine`, which runs no program.
