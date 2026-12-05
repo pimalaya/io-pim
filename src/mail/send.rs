@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// What became of the copy of a sent message.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum PimMailSendCopy {
     /// No copy was asked.
     NotAsked,

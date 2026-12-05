@@ -19,7 +19,9 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dev-dependencies]
 io-sasl = { version = "0.3", default-features = false }
 io-smtp = { version = "0.10", default-features = false, features = ["client"] }
-pimalaya-stream = { version = "0.4", default-features = false, features = ["net"] }
+pimalaya-stream = { version = "0.4", default-features = false, features = ["net", "rustls-ring"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 
 [dependencies]
 io-free = { version = "0.1", default-features = false }

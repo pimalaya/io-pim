@@ -28,10 +28,20 @@
 //! A backend serves a domain request with a layer: a coroutine over the
 //! application's transport vocabulary, reached through a function
 //! pointer. The application lists the layers its cargo features compile
-//! in a registry, then binds each domain request of an account to
-//! endpoints in its order of preference ([`binding`]).
+//! in a registry, keyed by backend kind, then binds each domain request
+//! of an account to backends in its order of preference ([`binding`]).
 //! [`mail::bound`] runs a domain coroutine, answering each of its
 //! requests with the first bound layer serving it.
+//!
+//! ## Configuration and sessions
+//!
+//! A layer gets the id of its backend, never its configuration. It asks
+//! the application for its configuration and its sessions through
+//! requests its protocol crate defines; the application answers the
+//! first with `.into()` from its own configuration block, and keeps as
+//! many sessions as it sees fit. No configuration type is shared across
+//! protocols. A credential travels unresolved, as a [`secret`], and the
+//! layer resolves it when it runs.
 //!
 //! io-pim depends on io-free only. It knows no protocol crate and
 //! forwards no cargo feature: a protocol crate provides its layers, the
@@ -42,3 +52,4 @@ extern crate alloc;
 pub mod binding;
 pub mod error;
 pub mod mail;
+pub mod secret;

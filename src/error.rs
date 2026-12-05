@@ -4,28 +4,61 @@
 
 use core::{error::Error, fmt};
 
-use alloc::string::String;
+use alloc::sync::Arc;
+
+/// The error of a backend, shared so that a reply stays cheap to clone.
+pub type PimSource = Arc<dyn Error + Send + Sync>;
 
 /// The failure of a domain request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// A refusal or a failure carries the backend's own error as its source,
+/// so that an application can tell its causes apart by downcasting.
+#[derive(Clone, Debug)]
 pub enum PimError {
     /// The layer does not serve the request and did no I/O: the next
-    /// bound endpoint may serve it.
+    /// bound backend may serve it.
     Unsupported,
-    /// The backend refused the request, saying why.
-    Refused(String),
+    /// The backend refused the request before acting on it.
+    Refused(PimSource),
     /// The request failed, possibly after the backend acted on it.
-    Failed(String),
+    Failed(PimSource),
+}
+
+impl PimError {
+    /// A refusal caused by `err`.
+    pub fn refused(err: impl Error + Send + Sync + 'static) -> Self {
+        Self::Refused(Arc::new(err))
+    }
+
+    /// A failure caused by `err`.
+    pub fn failed(err: impl Error + Send + Sync + 'static) -> Self {
+        Self::Failed(Arc::new(err))
+    }
+
+    /// The backend's own error, if any.
+    pub fn backend(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
+        match self {
+            Self::Unsupported => None,
+            Self::Refused(err) | Self::Failed(err) => Some(err.as_ref()),
+        }
+    }
 }
 
 impl fmt::Display for PimError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unsupported => write!(f, "No bound backend serves this request"),
-            Self::Refused(reason) => write!(f, "Backend refused the request: {reason}"),
-            Self::Failed(reason) => write!(f, "Backend request failed: {reason}"),
+            Self::Unsupported => f.write_str("No bound backend serves this request"),
+            Self::Refused(_) => f.write_str("Backend refused the request"),
+            Self::Failed(_) => f.write_str("Backend request failed"),
         }
     }
 }
 
-impl Error for PimError {}
+impl Error for PimError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unsupported => None,
+            Self::Refused(err) | Self::Failed(err) => Some(err.as_ref()),
+        }
+    }
+}

@@ -1,8 +1,13 @@
 //! # Bindings
 //!
-//! What ties a domain request to the backends of an account: endpoints
-//! in the application's order of preference, each resolved by its scheme
-//! to the layer serving the request.
+//! What ties a domain request to the backends of an account: backends in
+//! the application's order of preference, each resolved by its kind to
+//! the layer serving the request.
+//!
+//! A layer gets the id of its backend, never its configuration: it asks
+//! the application for it, and for its sessions, through requests of its
+//! protocol crate. Only the backend serving the request is asked, and
+//! only when its layer runs.
 
 use core::{error::Error, fmt, future::Future, pin::Pin};
 
@@ -13,47 +18,57 @@ use io_free::io::Io;
 use crate::error::PimError;
 
 /// The future a layer returns, boxed so that a function pointer can name
-/// it.
-pub type PimFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+/// it, and `Send` so that a multi-threaded host can move it.
+pub type PimFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A layer serving a domain request with params `P` over the transport
-/// vocabulary `V`, the endpoint it is bound to in hand.
+/// vocabulary `V`, given the id of the backend it is bound to.
 pub type PimLayer<V, P, T> =
     for<'a> fn(Io<V>, &'a str, &'a P) -> PimFuture<'a, Result<T, PimError>>;
 
-/// One endpoint bound to a domain request, with the layer its scheme
+/// A backend of an account, as the application names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PimBackend<'a> {
+    /// What the layer asks the application about, such as `smtp` or
+    /// `work/smtp`.
+    pub id: &'a str,
+    /// What picks the layer, such as `smtp` or `sendmail`.
+    pub kind: &'a str,
+}
+
+/// One backend bound to a domain request, with the layer its kind
 /// resolved to.
 pub struct PimBound<V, P: 'static, T: 'static> {
-    /// The endpoint as configured, such as `smtps://smtp.example.org`.
-    pub endpoint: String,
+    /// The id of the backend.
+    pub backend: String,
     /// The layer serving the request on it.
     pub layer: PimLayer<V, P, T>,
 }
 
 impl<V, P, T> PimBound<V, P, T> {
-    /// Resolves each endpoint, in order, by its scheme, through `serves`,
-    /// which names the layer serving the request for a scheme, if any.
+    /// Resolves each backend, in order, by its kind, through `serves`,
+    /// which names the layer serving the request for a kind, if any.
     ///
-    /// Fails on the first endpoint whose scheme no layer serves, before
-    /// any I/O.
+    /// Fails on the first backend whose kind no layer serves, before any
+    /// I/O.
     pub fn resolve(
-        endpoints: &[&str],
+        backends: &[PimBackend<'_>],
         capability: &'static str,
         serves: impl Fn(&str) -> Option<PimLayer<V, P, T>>,
     ) -> Result<Vec<Self>, PimBindError> {
-        let mut bound = Vec::with_capacity(endpoints.len());
+        let mut bound = Vec::with_capacity(backends.len());
 
-        for endpoint in endpoints {
-            let scheme = pim_scheme(endpoint);
-            let Some(layer) = serves(scheme) else {
+        for backend in backends {
+            let Some(layer) = serves(backend.kind) else {
                 return Err(PimBindError::Unserved {
-                    endpoint: String::from(*endpoint),
+                    backend: String::from(backend.id),
+                    kind: String::from(backend.kind),
                     capability,
                 });
             };
 
             bound.push(Self {
-                endpoint: String::from(*endpoint),
+                backend: String::from(backend.id),
                 layer,
             });
         }
@@ -62,8 +77,8 @@ impl<V, P, T> PimBound<V, P, T> {
     }
 }
 
-/// Asks `params` of each bound endpoint in order, passing to the next
-/// one only when a layer answers [`PimError::Unsupported`].
+/// Asks `params` of each bound backend in order, passing to the next one
+/// only when a layer answers [`PimError::Unsupported`].
 ///
 /// Any other answer ends the request: a request retried elsewhere after
 /// a failure may be a request done twice.
@@ -73,7 +88,7 @@ pub async fn pim_bound_ask<V, P, T>(
     params: &P,
 ) -> Result<T, PimError> {
     for bound in bound {
-        match (bound.layer)(io, &bound.endpoint, params).await {
+        match (bound.layer)(io, &bound.backend, params).await {
             Err(PimError::Unsupported) => continue,
             answer => return answer,
         }
@@ -82,23 +97,16 @@ pub async fn pim_bound_ask<V, P, T>(
     Err(PimError::Unsupported)
 }
 
-/// The scheme of an endpoint: what comes before its first colon, the
-/// whole endpoint when it has none.
-pub fn pim_scheme(endpoint: &str) -> &str {
-    match endpoint.split_once(':') {
-        Some((scheme, _)) => scheme,
-        None => endpoint,
-    }
-}
-
-/// Errors raised while binding endpoints.
+/// Errors raised while binding backends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PimBindError {
-    /// No layer compiled in serves the capability on this endpoint's
-    /// scheme.
+    /// No layer compiled in serves the capability for this backend's
+    /// kind.
     Unserved {
-        /// The endpoint as configured.
-        endpoint: String,
+        /// The id of the backend.
+        backend: String,
+        /// Its kind.
+        kind: String,
         /// The pimdir capability asked of it.
         capability: &'static str,
     },
@@ -108,9 +116,10 @@ impl fmt::Display for PimBindError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unserved {
-                endpoint,
+                backend,
+                kind,
                 capability,
-            } => write!(f, "No backend serves {capability} on {endpoint}"),
+            } => write!(f, "No {kind} layer serves {capability} for {backend}"),
         }
     }
 }

@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use io_free::{buffer::ReadBuffer, io::Io, pump::Pump};
 
 use crate::{
-    binding::{PimBindError, PimBound, pim_bound_ask},
+    binding::{PimBackend, PimBindError, PimBound, pim_bound_ask},
     mail::{
         PimMail, PimMailReply, PimMailYield,
         add::{PimMailAddLayer, PimMailAddParams},
@@ -17,19 +17,20 @@ use crate::{
     },
 };
 
-/// The mail layers one backend provides, for the schemes it answers.
+/// The mail layers one backend kind provides.
 ///
-/// An application lists one per backend its cargo features compile in.
+/// An application lists one per backend kind its cargo features compile
+/// in.
 pub struct PimMailLayers<V> {
-    /// The endpoint schemes, such as `smtp` and `smtps`.
-    pub schemes: &'static [&'static str],
+    /// The backend kind, such as `smtp` or `sendmail`.
+    pub kind: &'static str,
     /// The layer serving `mail.submit`, if the backend submits.
     pub submit: Option<PimMailSubmitLayer<V>>,
     /// The layer serving `mail.message.add`, if the backend stores.
     pub add: Option<PimMailAddLayer<V>>,
 }
 
-/// The mail requests of one account, each bound to its endpoints in
+/// The mail requests of one account, each bound to its backends in
 /// order of preference.
 pub struct PimMailBindings<V> {
     /// Where messages are submitted.
@@ -39,28 +40,21 @@ pub struct PimMailBindings<V> {
 }
 
 impl<V> PimMailBindings<V> {
-    /// Binds each request to its endpoints through `registry`, refusing
-    /// an endpoint no layer serves before any I/O.
+    /// Binds each request to its backends through `registry`, refusing a
+    /// backend no layer serves before any I/O.
     pub fn new(
         registry: &[PimMailLayers<V>],
-        submit: &[&str],
-        add: &[&str],
+        submit: &[PimBackend<'_>],
+        add: &[PimBackend<'_>],
     ) -> Result<Self, PimBindError> {
-        let find = |scheme: &str| {
-            registry.iter().find(|layers| {
-                layers
-                    .schemes
-                    .iter()
-                    .any(|known| known.eq_ignore_ascii_case(scheme))
-            })
-        };
+        let find = |kind: &str| registry.iter().find(|layers| layers.kind == kind);
 
         Ok(Self {
-            submit: PimBound::resolve(submit, "mail.submit", |scheme| {
-                find(scheme).and_then(|layers| layers.submit)
+            submit: PimBound::resolve(submit, "mail.submit", |kind| {
+                find(kind).and_then(|layers| layers.submit)
             })?,
-            add: PimBound::resolve(add, "mail.message.add", |scheme| {
-                find(scheme).and_then(|layers| layers.add)
+            add: PimBound::resolve(add, "mail.message.add", |kind| {
+                find(kind).and_then(|layers| layers.add)
             })?,
         })
     }
