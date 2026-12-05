@@ -1,111 +1,129 @@
 //! # Secrets
 //!
-//! A credential as an application's configuration writes it, resolved
-//! by the layer using it, so that a secret is read only by the backend
-//! the binding retained, and only when it runs.
+//! A credential resolved by the backend using it, when it opens a
+//! session, through a source yielding only I/O requests: [`raw`] holds
+//! the secret, [`command`] runs a program printing it, and [`memo`]
+//! runs that program once for every backend naming it.
+//!
+//! An application declares the sources it supports as one enum with
+//! [`pim_secret!`](crate::pim_secret); a backend is generic over it.
 
-use core::{error::Error, fmt};
+pub mod command;
+#[cfg(feature = "std")]
+pub mod memo;
+pub mod raw;
 
-use alloc::{
-    format,
-    string::{String, ToString},
-    vec::Vec,
-};
+use core::{error::Error, fmt, future::Future};
 
-use io_free::{
-    io::Io,
-    process::{ProcessCommand, ProcessExec},
-    vocab::{Vocab, Yields},
-};
+use alloc::{string::String, vec::Vec};
 
-/// A secret, written as is or as a command printing it.
-#[derive(Clone, PartialEq, Eq)]
-pub enum PimSecret {
-    /// The secret itself.
-    Raw(String),
-    /// A program and its arguments, printing the secret on the first
-    /// line of its standard output.
-    Command(Vec<String>),
+use io_free::io::Io;
+use secrecy::SecretString;
+
+/// A source of a secret, resolved over the vocabulary `V` of the backend
+/// holding it.
+pub trait PimSecret<V>: Send + Sync {
+    /// Resolves the secret.
+    fn get(&self, io: Io<V>) -> impl Future<Output = Result<SecretString, PimSecretError>> + Send;
+
+    /// Forgets a value the source keeps, once the backend saw it refused,
+    /// so that the next [`PimSecret::get`] resolves it again.
+    fn forget(&self) {}
 }
 
-impl fmt::Debug for PimSecret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Raw(_) => f.write_str("Raw(..)"),
-            Self::Command(argv) => f.debug_tuple("Command").field(argv).finish(),
+/// Declares an application's enum of secret sources and implements
+/// [`PimSecret`] for it over any vocabulary its sources accept.
+///
+/// ```ignore
+/// io_pim::pim_secret! {
+///     pub enum AppSecret {
+///         Raw(PimSecretRaw),
+///         Command(PimSecretMemoCommand),
+///     }
+/// }
+/// ```
+#[macro_export]
+macro_rules! pim_secret {
+    (
+        $(#[$attr:meta])*
+        $vis:vis enum $name:ident {
+            $($(#[$variant_attr:meta])* $variant:ident($ty:ty)),* $(,)?
         }
-    }
-}
-
-/// Resolves `secret`, running its command through [`ProcessExec`]: the
-/// first line of what it prints.
-pub async fn pim_secret_resolve<V: Vocab + Yields<ProcessExec>>(
-    io: Io<V>,
-    secret: &PimSecret,
-) -> Result<String, PimSecretError> {
-    let argv = match secret {
-        PimSecret::Raw(secret) => return Ok(secret.clone()),
-        PimSecret::Command(argv) if argv.is_empty() => {
-            return Err(PimSecretError::EmptyCommand);
+    ) => {
+        $(#[$attr])*
+        $vis enum $name {
+            $($(#[$variant_attr])* $variant($ty)),*
         }
-        PimSecret::Command(argv) => argv.clone(),
+
+        impl<V> $crate::secret::PimSecret<V> for $name
+        where
+            $($ty: $crate::secret::PimSecret<V>,)*
+        {
+            async fn get(
+                &self,
+                io: $crate::secret::__private::Io<V>,
+            ) -> ::core::result::Result<$crate::secret::__private::SecretString, $crate::secret::PimSecretError> {
+                match *self {
+                    $($(#[$variant_attr])* Self::$variant(ref source) => {
+                        $crate::secret::PimSecret::get(source, io).await
+                    })*
+                }
+            }
+
+            fn forget(&self) {
+                match *self {
+                    $($(#[$variant_attr])* Self::$variant(ref source) => {
+                        $crate::secret::PimSecret::<V>::forget(source)
+                    })*
+                }
+            }
+        }
     };
-
-    let program = argv[0].clone();
-    let command = ProcessCommand {
-        argv,
-        stdin: Vec::new(),
-    };
-    let output = io.exec(command).await;
-
-    if output.status != Some(0) {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let reason = match (stderr.trim(), output.status) {
-            ("", Some(status)) => format!("exit status {status}"),
-            ("", None) => String::from("no exit status"),
-            (stderr, _) => String::from(stderr),
-        };
-        return Err(PimSecretError::Command { program, reason });
-    }
-
-    let Ok(stdout) = core::str::from_utf8(&output.stdout) else {
-        return Err(PimSecretError::NotUtf8 { program });
-    };
-
-    Ok(stdout.lines().next().unwrap_or_default().to_string())
 }
 
-/// Errors raised while resolving a secret.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The failure of a secret source.
+///
+/// It never carries what a command printed on its standard output,
+/// which may hold the secret.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PimSecretError {
     /// The command has no program.
     EmptyCommand,
-    /// The command failed; its standard output, which may hold the
-    /// secret, is never reported.
+    /// The command failed.
     Command {
-        /// The program run.
-        program: String,
-        /// Its trimmed standard error, or its exit status when it wrote
-        /// none.
-        reason: String,
-    },
-    /// The command printed something that is not UTF-8.
-    NotUtf8 {
-        /// The program run.
-        program: String,
+        /// The program then its arguments.
+        argv: Vec<String>,
+        /// Its exit code, `None` when a signal ended it or it could not
+        /// start.
+        status: Option<i32>,
+        /// What it wrote on its standard error, or why it could not
+        /// start.
+        stderr: String,
     },
 }
 
 impl fmt::Display for PimSecretError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyCommand => f.write_str("Empty secret command"),
-            Self::Command { program, reason } => {
-                write!(f, "Secret command {program} failed: {reason}")
+            Self::EmptyCommand => f.write_str("Secret command is empty"),
+            Self::Command { argv, stderr, .. } => {
+                let program = argv.first().map(String::as_str).unwrap_or_default();
+
+                match stderr.trim() {
+                    "" => write!(f, "Secret command {program} failed"),
+                    stderr => write!(f, "Secret command {program} failed: {stderr}"),
+                }
             }
-            Self::NotUtf8 { program } => write!(f, "Secret command {program} printed no UTF-8"),
         }
     }
 }
 
 impl Error for PimSecretError {}
+
+/// What [`pim_secret!`](crate::pim_secret) names, so that an application
+/// needs no dependency of its own for it.
+#[doc(hidden)]
+pub mod __private {
+    pub use io_free::io::Io;
+    pub use secrecy::SecretString;
+}

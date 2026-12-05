@@ -3,53 +3,57 @@
 
 //! # io-pim
 //!
-//! The PIM domain of Pimalaya applications, written once over io-free:
-//! domain requests named after pimdir's capabilities, the coroutines
-//! that carry the business rules over them, and the bindings that let an
-//! application answer each request with the backend it chose.
+//! The PIM capabilities Pimalaya applications ask of their backends,
+//! written once over io-free, as a catalogue an application and a
+//! library both read.
 //!
-//! ## Domain requests
+//! ## Catalogue
 //!
-//! A domain request names what is asked of a backend, never how: a
-//! message submitted ([`mail::submit`]), a message added to a collection
-//! ([`mail::add`]). Each is named after the pimdir capability it serves
-//! (STORAGE.md, Annex B), and its reply carries what the backend did
-//! beyond it, such as filing its own copy of a sent message.
+//! A capability is a name pimdir defines ([`capability`]), such as
+//! `mail.submit`. The trait [`pim::Pim`] holds one method per capability
+//! of every domain, each refusing by default with
+//! [`error::PimError::Unsupported`], so that adding a capability breaks
+//! no backend. Its methods name no protocol, no session and no io-free
+//! token: a backend keeps those to itself.
+//!
+//! ## Libraries and applications
+//!
+//! A protocol library maps the capabilities it serves to functions of
+//! its own with [`pim_impl!`], which writes the methods and the list
+//! [`pim::Pim::capabilities`] returns from the same lines. An
+//! application declares the backends it compiles in as one enum with
+//! [`pim_backend!`], and its secret sources with [`pim_secret!`]; it
+//! converts its configuration into each backend, chooses which backend
+//! serves which role, and answers the I/O requests of its vocabulary.
 //!
 //! ## Domain coroutines
 //!
-//! A domain coroutine yields domain requests only, never network or
-//! process ones: [`mail::send`] submits a message and files its copy
-//! unless the backend did. It holds the rules every application would
-//! otherwise write again.
+//! A domain coroutine holds the rules every application would write
+//! again, over any [`pim::Pim`]: [`mail::send::pim_mail_send`] submits a
+//! message and files its copy. Each states what it needs, checked before
+//! any I/O.
 //!
-//! ## Layers and bindings
+//! ## Secrets and pools
 //!
-//! A backend serves a domain request with a layer: a coroutine over the
-//! application's transport vocabulary, reached through a function
-//! pointer. The application lists the layers its cargo features compile
-//! in a registry, keyed by backend kind, then binds each domain request
-//! of an account to backends in its order of preference ([`binding`]).
-//! [`mail::bound`] runs a domain coroutine, answering each of its
-//! requests with the first bound layer serving it.
+//! A backend resolves its credentials itself, through a [`secret`]
+//! source yielding only I/O requests, when it opens a session. A
+//! [`pool::PimPool`] hands out backend instances, one while none
+//! authenticated, then as many as its maximum, for an application
+//! running one job or many at once.
 //!
-//! ## Configuration and sessions
+//! ## Features
 //!
-//! A layer gets the id of its backend, never its configuration. It asks
-//! the application for its configuration and its sessions through
-//! requests its protocol crate defines; the application answers the
-//! first with `.into()` from its own configuration block, and keeps as
-//! many sessions as it sees fit. No configuration type is shared across
-//! protocols. A credential travels unresolved, as a [`secret`], and the
-//! layer resolves it when it runs.
-//!
-//! io-pim depends on io-free only. It knows no protocol crate and
-//! forwards no cargo feature: a protocol crate provides its layers, the
-//! application picks them.
+//! `std` adds [`secret::memo`], the memo resolving a secret command once
+//! for every backend naming it.
 
 extern crate alloc;
 
-pub mod binding;
+#[cfg(feature = "std")]
+extern crate std;
+
+pub mod capability;
 pub mod error;
 pub mod mail;
+pub mod pim;
+pub mod pool;
 pub mod secret;

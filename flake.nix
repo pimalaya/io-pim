@@ -1,5 +1,5 @@
 {
-  description = "Primitives shared by I/O-free PIM protocol libraries";
+  description = "PIM capabilities library for Rust";
 
   inputs = {
     nixpkgs = {

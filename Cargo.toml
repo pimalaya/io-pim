@@ -1,6 +1,6 @@
 [package]
 name = "io-pim"
-description = "I/O-free PIM domain requests and coroutines for Pimalaya applications"
+description = "PIM capabilities library for Rust"
 version = "0.1.0"
 authors = ["Clément DOUIN (soywod) <pimalaya.org@posteo.net>"]
 rust-version = "1.89"
@@ -16,17 +16,18 @@ repository = "https://github.com/pimalaya/io-pim"
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-[dev-dependencies]
-io-sasl = { version = "0.3", default-features = false }
-io-smtp = { version = "0.10", default-features = false, features = ["client"] }
-pimalaya-stream = { version = "0.4", default-features = false, features = ["net", "rustls-ring"] }
-serde = { version = "1", features = ["derive"] }
-toml = "1"
+[features]
+default = []
+std = []
 
 [dependencies]
 io-free = { version = "0.1", default-features = false }
+log = { version = "0.4", default-features = false }
+secrecy = { version = "0.10", default-features = false }
 
 [patch.crates-io]
 io-free.git = "https://github.com/pimalaya/io-free"
-io-smtp = { git = "https://github.com/pimalaya/io-smtp", branch = "flat-io" }
-pimalaya-stream.git = "https://github.com/pimalaya/stream"
+
+[[test]]
+name = "secret"
+required-features = ["std"]

@@ -1,22 +1,23 @@
 //! # Errors
 //!
-//! What a layer answers when it does not serve a domain request.
+//! What a backend answers when it does not serve a capability, refuses
+//! a request or fails it.
 
 use core::{error::Error, fmt};
 
 use alloc::sync::Arc;
 
-/// The error of a backend, shared so that a reply stays cheap to clone.
+/// The error of a backend, shared so that an error stays cheap to clone.
 pub type PimSource = Arc<dyn Error + Send + Sync>;
 
-/// The failure of a domain request.
+/// The failure of a capability asked of a backend.
 ///
 /// A refusal or a failure carries the backend's own error as its source,
 /// so that an application can tell its causes apart by downcasting.
 #[derive(Clone, Debug)]
 pub enum PimError {
-    /// The layer does not serve the request and did no I/O: the next
-    /// bound backend may serve it.
+    /// The backend does not serve the capability, and did nothing of
+    /// what the request asked.
     Unsupported,
     /// The backend refused the request before acting on it.
     Refused(PimSource),
@@ -47,7 +48,7 @@ impl PimError {
 impl fmt::Display for PimError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unsupported => f.write_str("No bound backend serves this request"),
+            Self::Unsupported => f.write_str("Backend does not serve this capability"),
             Self::Refused(_) => f.write_str("Backend refused the request"),
             Self::Failed(_) => f.write_str("Backend request failed"),
         }

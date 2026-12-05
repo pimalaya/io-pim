@@ -1,24 +1,12 @@
 //! # Submit
 //!
-//! The `mail.submit` request: a message handed to a backend for
-//! delivery.
+//! The params and output of `mail.submit`, a message handed to a backend
+//! for delivery.
 
 use alloc::{string::String, vec::Vec};
 
-use io_free::vocab::Request;
-
-use crate::{binding::PimLayer, error::PimError};
-
-/// Submits a message for delivery (pimdir capability `mail.submit`).
-pub enum PimMailSubmit {}
-
-impl Request for PimMailSubmit {
-    type Ask = PimMailSubmitParams;
-    type Reply<'a> = Result<PimMailSubmitOutput, PimError>;
-}
-
 /// The message to submit and its envelope.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PimMailSubmitParams {
     /// The envelope sender.
     pub from: String,
@@ -26,17 +14,14 @@ pub struct PimMailSubmitParams {
     pub rcpts: Vec<String>,
     /// The message bytes, its `Bcc` field kept: the backend removes it.
     pub message: Vec<u8>,
-    /// The collection a copy of the sent message belongs in, if any.
+    /// The collection the backend files a copy in, named only to a
+    /// backend stating `mail.submit.copy`.
     pub copy: Option<String>,
 }
 
 /// What a backend did beyond delivering the message.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PimMailSubmitOutput {
-    /// Whether the backend filed the copy itself (pimdir capability
-    /// `mail.submit.copy`).
-    pub copied: bool,
+    /// The id of the copy the backend filed, when it names one.
+    pub copy_id: Option<String>,
 }
-
-/// A layer serving [`PimMailSubmit`] over the transport vocabulary `V`.
-pub type PimMailSubmitLayer<V> = PimLayer<V, PimMailSubmitParams, PimMailSubmitOutput>;
