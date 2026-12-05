@@ -1,22 +1,23 @@
-//! Sending a message through a sender, its copy filed by the sender or
-//! by a store, and the check of what a send needs before any I/O.
+//! Sending a message through the backends of an application, its copy
+//! filed with the submission or added once sent, and the check of what a
+//! send needs before any I/O.
 
 mod common;
 
 use std::{error::Error, fmt};
 
 use io_pim::{
-    capability::{MAIL_MESSAGE_ADD, MAIL_SUBMIT},
+    capability::{MAIL_MESSAGE_ADD, MAIL_SUBMIT, PimCapability},
     error::PimError,
     mail::{
         message_add::{PimMailMessageAddOutput, PimMailMessageAddParams},
         send::{
             PimMailSendCopy, PimMailSendMissing, PimMailSendOutput, PimMailSendParams,
-            PimMailSendRole, pim_mail_send, pim_mail_send_check,
+            pim_mail_send, pim_mail_send_check,
         },
         submit::{PimMailSubmitOutput, PimMailSubmitParams},
     },
-    pim_impl,
+    pim_backend, pim_impl,
 };
 
 use crate::common::{assert_send, run_pure};
@@ -107,6 +108,49 @@ pim_impl! {
     }
 }
 
+/// A backend submitting and adding alike, as JMAP does, filing nothing
+/// with its submission.
+#[derive(Default)]
+struct Both {
+    submitted: Vec<PimMailSubmitParams>,
+    added: Vec<PimMailMessageAddParams>,
+}
+
+async fn both_submit(
+    both: &mut Both,
+    params: &PimMailSubmitParams,
+) -> Result<PimMailSubmitOutput, PimError> {
+    both.submitted.push(params.clone());
+    Ok(PimMailSubmitOutput::default())
+}
+
+async fn both_add(
+    both: &mut Both,
+    params: &PimMailMessageAddParams,
+) -> Result<PimMailMessageAddOutput, PimError> {
+    both.added.push(params.clone());
+    Ok(PimMailMessageAddOutput {
+        id: Some(String::from("7")),
+    })
+}
+
+pim_impl! {
+    impl[] for Both {
+        mail_submit => both_submit,
+        mail_message_add => both_add,
+    }
+}
+
+pim_backend! {
+    /// The backends of the tests, as an application declares its own.
+    enum Backend {
+        Sender(Sender),
+        Filing(FilingSender),
+        Store(Store),
+        Both(Both),
+    }
+}
+
 fn params(copy: bool) -> PimMailSendParams {
     PimMailSendParams {
         from: String::from("alice@localhost"),
@@ -119,122 +163,210 @@ fn params(copy: bool) -> PimMailSendParams {
     }
 }
 
+fn submitted(backend: &Backend) -> &[PimMailSubmitParams] {
+    match backend {
+        Backend::Sender(sender) => &sender.submitted,
+        Backend::Filing(sender) => &sender.submitted,
+        Backend::Both(both) => &both.submitted,
+        Backend::Store(_) => &[],
+    }
+}
+
+fn added(backend: &Backend) -> &[PimMailMessageAddParams] {
+    match backend {
+        Backend::Store(store) => &store.added,
+        Backend::Both(both) => &both.added,
+        Backend::Sender(_) | Backend::Filing(_) => &[],
+    }
+}
+
+fn missing(capability: PimCapability) -> Result<(), PimMailSendMissing> {
+    Err(PimMailSendMissing { capability })
+}
+
 #[test]
 fn a_send_without_copy_submits_only() {
-    let mut sender = Sender::default();
-    let mut store = Store::default();
+    let mut backends = [
+        Backend::Sender(Sender::default()),
+        Backend::Store(Store::default()),
+    ];
 
-    let sent = run_pure(assert_send(pim_mail_send(
-        &mut sender,
-        &mut store,
-        &params(false),
-    )));
+    let sent = run_pure(assert_send(pim_mail_send(&mut backends, &params(false))));
 
     assert!(matches!(sent, Ok(PimMailSendOutput::Sent)));
-    assert_eq!(sender.submitted.len(), 1);
-    assert_eq!(sender.submitted[0].copy, None);
-    assert!(store.added.is_empty());
+    assert_eq!(submitted(&backends[0]).len(), 1);
+    assert_eq!(submitted(&backends[0])[0].copy, None);
+    assert!(added(&backends[1]).is_empty());
 }
 
 #[test]
-fn a_sender_filing_copies_gets_the_collection_and_the_store_nothing() {
-    let mut sender = FilingSender::default();
-    let mut store = Store::default();
+fn a_backend_filing_copies_gets_the_collection_and_no_one_adds() {
+    let mut backends = [
+        Backend::Store(Store::default()),
+        Backend::Filing(FilingSender::default()),
+    ];
 
-    let sent = run_pure(pim_mail_send(&mut sender, &mut store, &params(true)));
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
 
     assert!(matches!(sent, Ok(PimMailSendOutput::Filed(Some(ref id))) if id == "sent-1"));
-    assert_eq!(sender.submitted[0].copy.as_deref(), Some("Sent"));
-    assert!(store.added.is_empty());
+    assert_eq!(submitted(&backends[1])[0].copy.as_deref(), Some("Sent"));
+    assert!(added(&backends[0]).is_empty());
 }
 
 #[test]
-fn a_sender_filing_nothing_leaves_the_copy_to_the_store() {
-    let mut sender = Sender::default();
-    let mut store = Store::default();
+fn a_copy_not_filed_by_the_submission_is_added_once_sent() {
+    let mut backends = [
+        Backend::Sender(Sender::default()),
+        Backend::Store(Store::default()),
+    ];
 
-    let sent = run_pure(pim_mail_send(&mut sender, &mut store, &params(true)));
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
 
     assert!(matches!(sent, Ok(PimMailSendOutput::Filed(Some(ref id))) if id == "42"));
-    assert_eq!(sender.submitted[0].copy, None);
-    assert_eq!(store.added.len(), 1);
-    assert_eq!(store.added[0].collection, "Sent");
-    assert_eq!(store.added[0].flags, ["\\Seen"]);
-    assert_eq!(store.added[0].message, params(true).message);
+    assert_eq!(submitted(&backends[0])[0].copy, None);
+    let added = added(&backends[1]);
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].collection, "Sent");
+    assert_eq!(added[0].flags, ["\\Seen"]);
+    assert_eq!(added[0].message, params(true).message);
+}
+
+/// One backend stating both capabilities submits, then adds the copy.
+#[test]
+fn one_backend_may_submit_and_add_the_copy() {
+    let mut backends = [Backend::Both(Both::default())];
+
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
+
+    assert!(matches!(sent, Ok(PimMailSendOutput::Filed(Some(ref id))) if id == "7"));
+    assert_eq!(submitted(&backends[0]).len(), 1);
+    assert_eq!(added(&backends[0]).len(), 1);
+}
+
+/// Of two backends stating the same capability, the first given serves.
+#[test]
+fn the_order_of_the_backends_decides_between_two_alike() {
+    let mut backends = [
+        Backend::Both(Both::default()),
+        Backend::Sender(Sender::default()),
+        Backend::Store(Store::default()),
+    ];
+
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
+
+    assert!(matches!(sent, Ok(PimMailSendOutput::Filed(Some(ref id))) if id == "7"));
+    assert_eq!(submitted(&backends[0]).len(), 1);
+    assert_eq!(added(&backends[0]).len(), 1);
+    assert!(submitted(&backends[1]).is_empty());
+    assert!(added(&backends[2]).is_empty());
+}
+
+/// A backend filing the copy with its submission serves a copy before
+/// an earlier one that would need a second request.
+#[test]
+fn a_filing_backend_serves_a_copy_before_an_earlier_submitter() {
+    let mut backends = [
+        Backend::Sender(Sender::default()),
+        Backend::Filing(FilingSender::default()),
+    ];
+
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
+
+    assert!(matches!(sent, Ok(PimMailSendOutput::Filed(Some(ref id))) if id == "sent-1"));
+    assert!(submitted(&backends[0]).is_empty());
 }
 
 #[test]
 fn a_copy_failing_after_the_send_is_reported_never_sent_again() {
-    let mut sender = Sender::default();
-    let mut store = Store {
-        fail: true,
-        ..Default::default()
-    };
+    let mut backends = [
+        Backend::Sender(Sender::default()),
+        Backend::Store(Store {
+            fail: true,
+            ..Default::default()
+        }),
+    ];
 
-    let sent = run_pure(pim_mail_send(&mut sender, &mut store, &params(true)));
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
 
     assert!(matches!(
         sent,
         Ok(PimMailSendOutput::Unfiled(PimError::Failed(_)))
     ));
-    assert_eq!(sender.submitted.len(), 1);
+    assert_eq!(submitted(&backends[0]).len(), 1);
 }
 
 #[test]
 fn a_copy_nobody_serves_is_reported_unfiled() {
-    let mut sender = Sender::default();
+    let mut backends = [Backend::Sender(Sender::default())];
 
-    let sent = run_pure(pim_mail_send(&mut sender, &mut (), &params(true)));
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
 
     assert!(matches!(
         sent,
         Ok(PimMailSendOutput::Unfiled(PimError::Unsupported))
     ));
+    assert_eq!(submitted(&backends[0]).len(), 1);
 }
 
 #[test]
 fn a_failed_submission_files_no_copy() {
-    let mut sender = Sender {
-        fail: true,
-        ..Default::default()
-    };
-    let mut store = Store::default();
+    let mut backends = [
+        Backend::Sender(Sender {
+            fail: true,
+            ..Default::default()
+        }),
+        Backend::Store(Store::default()),
+    ];
 
-    let sent = run_pure(pim_mail_send(&mut sender, &mut store, &params(true)));
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
 
     assert!(matches!(sent, Err(PimError::Failed(_))));
-    assert!(store.added.is_empty());
+    assert!(added(&backends[1]).is_empty());
 }
 
 #[test]
-fn a_send_needs_a_sender_stating_submission() {
-    let missing = pim_mail_send_check(&Store::default(), &Store::default(), &params(false));
+fn a_send_without_a_submitting_backend_is_unsupported() {
+    let mut backends = [Backend::Store(Store::default())];
 
-    let expected = PimMailSendMissing {
-        role: PimMailSendRole::Sender,
-        capability: MAIL_SUBMIT,
-    };
-    assert_eq!(missing, Err(expected));
+    let sent = run_pure(pim_mail_send(&mut backends, &params(true)));
+
+    assert!(matches!(sent, Err(PimError::Unsupported)));
+    assert!(added(&backends[0]).is_empty());
 }
 
 #[test]
-fn a_copy_needs_a_filing_sender_or_an_adding_store() {
-    let sender = Sender::default();
+fn a_send_needs_a_backend_stating_submission() {
+    let backends = [Backend::Store(Store::default())];
 
-    let missing = pim_mail_send_check(&sender, &(), &params(true));
-    let expected = PimMailSendMissing {
-        role: PimMailSendRole::Store,
-        capability: MAIL_MESSAGE_ADD,
-    };
-    assert_eq!(missing, Err(expected));
-
-    assert_eq!(pim_mail_send_check(&sender, &(), &params(false)), Ok(()));
     assert_eq!(
-        pim_mail_send_check(&sender, &Store::default(), &params(true)),
+        pim_mail_send_check(&backends, &params(false)),
+        missing(MAIL_SUBMIT)
+    );
+    assert_eq!(
+        pim_mail_send_check::<Backend>(&[], &params(false)),
+        missing(MAIL_SUBMIT)
+    );
+}
+
+#[test]
+fn a_copy_needs_a_filing_submitter_or_an_adding_backend() {
+    let sender = || Backend::Sender(Sender::default());
+
+    assert_eq!(
+        pim_mail_send_check(&[sender()], &params(true)),
+        missing(MAIL_MESSAGE_ADD)
+    );
+    assert_eq!(pim_mail_send_check(&[sender()], &params(false)), Ok(()));
+    assert_eq!(
+        pim_mail_send_check(&[sender(), Backend::Store(Store::default())], &params(true)),
         Ok(())
     );
     assert_eq!(
-        pim_mail_send_check(&FilingSender::default(), &(), &params(true)),
+        pim_mail_send_check(&[Backend::Filing(FilingSender::default())], &params(true)),
+        Ok(())
+    );
+    assert_eq!(
+        pim_mail_send_check(&[Backend::Both(Both::default())], &params(true)),
         Ok(())
     );
 }

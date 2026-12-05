@@ -1,8 +1,14 @@
 //! # Send
 //!
-//! Sending a message: submitting it through a sender, and filing its
-//! copy through the sender when it states `mail.submit.copy`, else
-//! through a store once sent (pimdir STORAGE.md, Annex B.2).
+//! Sending a message through the backends of an application: submitting
+//! it, and filing its copy through the backend that submitted it when
+//! that one states `mail.submit.copy`, else through a backend stating
+//! `mail.message.add` once sent (pimdir STORAGE.md, Annex B.2).
+//!
+//! A send asks capabilities, not roles: one backend may state several,
+//! as JMAP submits and adds alike. The backends come in the
+//! application's order of preference, which decides between two stating
+//! the same capability.
 
 use core::{error::Error, fmt};
 
@@ -38,7 +44,7 @@ pub struct PimMailSendParams {
 pub struct PimMailSendCopy {
     /// The collection receiving the copy.
     pub collection: String,
-    /// The flags a copy added by the store starts with, `\Seen` as a
+    /// The flags a copy added after the send starts with, `\Seen` as a
     /// rule.
     pub flags: Vec<String>,
 }
@@ -55,49 +61,33 @@ pub enum PimMailSendOutput {
     Unfiled(PimError),
 }
 
-/// A capability a send needs that its backend does not state.
+/// A capability a send needs that none of its backends states.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PimMailSendMissing {
-    /// The backend lacking it.
-    pub role: PimMailSendRole,
-    /// The capability it lacks.
+    /// The capability no backend states.
     pub capability: PimCapability,
 }
 
-/// The backend a send asks a capability of.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PimMailSendRole {
-    /// The backend submitting the message.
-    Sender,
-    /// The backend adding the copy when the sender does not file it.
-    Store,
-}
-
-/// Checks that `sender` and `store` state what sending `params` needs,
-/// before any I/O.
+/// Checks that `backends` state what sending `params` needs, before any
+/// I/O.
 ///
-/// A send needs `mail.submit` of the sender; a copy needs
-/// `mail.submit.copy` of the sender, or else `mail.message.add` of the
-/// store, which the failure names.
-pub fn pim_mail_send_check(
-    sender: &impl Pim,
-    store: &impl Pim,
+/// A send needs `mail.submit` of one backend; a copy needs
+/// `mail.submit.copy` of a backend stating `mail.submit` as well, or
+/// else `mail.message.add` of any, which the failure names.
+pub fn pim_mail_send_check<B: Pim>(
+    backends: &[B],
     params: &PimMailSendParams,
 ) -> Result<(), PimMailSendMissing> {
-    let sender_states = |capability| sender.capabilities().contains(&capability);
-    let store_states = |capability| store.capabilities().contains(&capability);
+    let copy = params.copy.is_some();
 
-    if !sender_states(MAIL_SUBMIT) {
+    let Some((_, files)) = submitter(backends, copy) else {
         return Err(PimMailSendMissing {
-            role: PimMailSendRole::Sender,
             capability: MAIL_SUBMIT,
         });
-    }
+    };
 
-    if params.copy.is_some() && !sender_states(MAIL_SUBMIT_COPY) && !store_states(MAIL_MESSAGE_ADD)
-    {
+    if copy && !files && adder(backends).is_none() {
         return Err(PimMailSendMissing {
-            role: PimMailSendRole::Store,
             capability: MAIL_MESSAGE_ADD,
         });
     }
@@ -105,39 +95,48 @@ pub fn pim_mail_send_check(
     Ok(())
 }
 
-/// Sends `params` through `sender`, filing its copy through `sender`
-/// when it states `mail.submit.copy`, else through `store` once sent.
+/// Sends `params` through `backends`, in the application's order of
+/// preference.
 ///
-/// Fails only when the submission fails: a message sent whose copy
-/// could not be filed is [`PimMailSendOutput::Unfiled`], never to be
-/// sent again.
-pub async fn pim_mail_send(
-    sender: &mut impl Pim,
-    store: &mut impl Pim,
+/// A copy asked, the first backend stating both `mail.submit` and
+/// `mail.submit.copy` submits and files it; otherwise the first stating
+/// `mail.submit` submits, and the first stating `mail.message.add` adds
+/// the copy once sent. Fails only when the submission fails, with
+/// [`PimError::Unsupported`] when no backend submits: a message sent
+/// whose copy could not be filed is [`PimMailSendOutput::Unfiled`],
+/// never to be sent again.
+pub async fn pim_mail_send<B: Pim>(
+    backends: &mut [B],
     params: &PimMailSendParams,
 ) -> Result<PimMailSendOutput, PimError> {
-    let sender_files = sender.capabilities().contains(&MAIL_SUBMIT_COPY);
+    let Some((sender, files)) = submitter(backends, params.copy.is_some()) else {
+        return Err(PimError::Unsupported);
+    };
 
     let submit = PimMailSubmitParams {
         from: params.from.clone(),
         rcpts: params.rcpts.clone(),
         message: params.message.clone(),
-        copy: match (&params.copy, sender_files) {
+        copy: match (&params.copy, files) {
             (Some(copy), true) => Some(copy.collection.clone()),
             _ => None,
         },
     };
 
     debug!("submit message");
-    let PimMailSubmitOutput { copy_id } = sender.mail_submit(&submit).await?;
+    let PimMailSubmitOutput { copy_id } = backends[sender].mail_submit(&submit).await?;
 
     let Some(copy) = &params.copy else {
         return Ok(PimMailSendOutput::Sent);
     };
 
-    if sender_files {
+    if files {
         return Ok(PimMailSendOutput::Filed(copy_id));
     }
+
+    let Some(store) = adder(backends) else {
+        return Ok(PimMailSendOutput::Unfiled(PimError::Unsupported));
+    };
 
     let add = PimMailMessageAddParams {
         collection: copy.collection.clone(),
@@ -146,20 +145,40 @@ pub async fn pim_mail_send(
     };
 
     debug!("add copy of sent message");
-    match store.mail_message_add(&add).await {
+    match backends[store].mail_message_add(&add).await {
         Ok(added) => Ok(PimMailSendOutput::Filed(added.id)),
         Err(err) => Ok(PimMailSendOutput::Unfiled(err)),
     }
 }
 
+/// The backend submitting a send and whether it files the copy itself:
+/// with `copy`, the first stating `mail.submit.copy` beside
+/// `mail.submit`, else the first stating `mail.submit`.
+fn submitter<B: Pim>(backends: &[B], copy: bool) -> Option<(usize, bool)> {
+    let states = |backend: &B, capability| backend.capabilities().contains(&capability);
+    let submits = |backend: &B| states(backend, MAIL_SUBMIT);
+
+    if copy
+        && let Some(i) = backends
+            .iter()
+            .position(|backend| submits(backend) && states(backend, MAIL_SUBMIT_COPY))
+    {
+        return Some((i, true));
+    }
+
+    backends.iter().position(submits).map(|i| (i, false))
+}
+
+/// The first backend stating `mail.message.add`.
+fn adder<B: Pim>(backends: &[B]) -> Option<usize> {
+    backends
+        .iter()
+        .position(|backend| backend.capabilities().contains(&MAIL_MESSAGE_ADD))
+}
+
 impl fmt::Display for PimMailSendMissing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let role = match self.role {
-            PimMailSendRole::Sender => "sender",
-            PimMailSendRole::Store => "store",
-        };
-
-        write!(f, "The {role} does not state {}", self.capability)
+        write!(f, "No backend states {}", self.capability)
     }
 }
 

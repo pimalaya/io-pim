@@ -23,8 +23,8 @@
 //! [`pim::Pim::capabilities`] returns from the same lines. An
 //! application declares the backends it compiles in as one enum with
 //! [`pim_backend!`], and its secret sources with [`pim_secret!`]; it
-//! converts its configuration into each backend, chooses which backend
-//! serves which role, and answers the I/O requests of its vocabulary.
+//! converts its configuration into each backend, orders them by
+//! preference, and answers the I/O requests of its vocabulary.
 //!
 //! ## Domain coroutines
 //!
