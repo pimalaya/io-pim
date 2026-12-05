@@ -9,7 +9,8 @@ change: backends-with-their-own-network
 - [x] pimalaya-stream: settings per profile, profile per stream (4af4e92, d23f936)
 - [x] io-smtp and io-imap: profile in the session options (io-smtp d0d56b7, d3e57c4; io-imap 0f2ebe2)
 - [x] io-pim: `pim_mail_send` and its check over the backends, no roles
-- [ ] io-imap: `ImapPimBackend` taking an opened session
+- [x] io-imap: `ImapPimBackend::with_session` (3c806bf)
 - [x] Himalaya: one io-free host implementing `ImapClient`, `ImapClientStd` unused (7471ab05)
-- [ ] Himalaya: send and file on the one host, catalogue backends on it
-- [ ] Each suite, Himalaya's `--json` outputs against the current `coroutine-v2` head
+- [x] Himalaya: send and file on the one host, SMTP and the IMAP copy through `pim_mail_send` (cf9b3a9c)
+- [x] Each suite; Himalaya's `--json` outputs and exit codes against the previous `coroutine-v2` head, on Dovecot and Stalwart
+- [ ] Live on the Fastmail test account, on the owner's word
