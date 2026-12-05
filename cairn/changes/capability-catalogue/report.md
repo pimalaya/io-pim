@@ -36,7 +36,7 @@ io-pim, 986 lines: 40 % rustdoc. The catalogue and its macros 260, the send coro
 ## Findings
 
 - Rule conflict: the plan asked `#[non_exhaustive]` params with `new`; the family rule (no `#[non_exhaustive]`, struct literals) won, so a field added to a params struct is a breaking change, while a capability added stays minor.
-- Defect inherited from v3: Himalaya's SCRAM-SHA-256 credentials carry an empty nonce (src/sasl.rs:52), which io-sasl refuses; the backend keeps it to stay identical. Drawing a nonce needs randomness, which io-free has no request for.
+- Corrected on 2026-12-05: the empty SCRAM-SHA-256 nonce Himalaya builds (src/sasl.rs:52) is no v3 defect, `SmtpClientStd::connect` draws one when it is empty; the io-smtp backend did not, a regression of this trial, fixed on io-smtp `coroutine-v2` (the backend draws it at each session, SCRAM under `std` only).
 - The generated code calling methods by full path held: an application trait with a method named after a capability compiles beside the enum.
 - A pool instance needs its own host (handles are numbered per host), which the test's `Hosted` carries; the first job runs alone, then up to the maximum, each thread pulling one queue.
 - io-smtp and Himalaya depend on io-pim by path (`../io-pim`, no remote), and Himalaya on io-smtp and pimalaya-config by path: nothing here can be pushed as is.
