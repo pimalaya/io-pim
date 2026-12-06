@@ -1,7 +1,7 @@
 ---
 cairn: change
 id: backends-with-their-own-network
-status: active
+status: landed
 created: 2026-12-05
 ---
 

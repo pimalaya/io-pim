@@ -56,7 +56,7 @@ change: capability-catalogue
 
 - [x] Report with the stop criteria measured
 - [x] Mark the two earlier changes superseded: send-through-bound-layers and bound-layers-end-to-end set `abandoned` (the standard has no superseded status), each naming this change, their deltas marked never to be folded (2026-12-06)
-- [ ] Fold into io-pim cairn/spec with backends-with-their-own-network's delta after this one, log
+- [x] Fold into io-pim cairn/spec with backends-with-their-own-network's delta after this one, log (2026-12-06: catalogue.md, mail.md, secret.md, pool.md; the owner items below stay open)
 
 ## Left for the owner (coherence review of 2026-12-06)
 
