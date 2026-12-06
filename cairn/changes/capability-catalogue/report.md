@@ -1,6 +1,7 @@
 ---
-cairn: note
-change: capability-catalogue
+cairn: change
+id: capability-catalogue
+part: report
 ---
 
 # Report, 2026-12-05

@@ -35,7 +35,7 @@ change: capability-catalogue
 
 ## 4. Himalaya
 
-- [ ] New cairn change, send-through-io-pim marked superseded
+- [x] New cairn change, send-through-io-pim marked superseded: Himalaya cairn/changes/send-through-the-capability-catalogue, whose proposal names the trial it replaces (the trial lived on its branch send-through-io-pim, with no change folder)
 - [x] pimalaya-config: `SecretResolver::get` and `insert`, argv of a shell line (cairn change there)
 - [x] Enum, `TryFrom` lazily, memo bridge, stdin rule, error mapping, host loop
 - [x] Test tying src/capability.rs to `capabilities()`
@@ -55,4 +55,10 @@ change: capability-catalogue
 ## 7. Close
 
 - [x] Report with the stop criteria measured
-- [ ] Fold into io-pim cairn/spec, log, mark the two earlier changes superseded
+- [x] Mark the two earlier changes superseded: send-through-bound-layers and bound-layers-end-to-end set `abandoned` (the standard has no superseded status), each naming this change, their deltas marked never to be folded (2026-12-06)
+- [ ] Fold into io-pim cairn/spec with backends-with-their-own-network's delta after this one, log
+
+## Left for the owner (coherence review of 2026-12-06)
+
+- [ ] The memo runs a command twice under concurrency: `PimSecretMemoCommand::get` (src/secret/memo.rs) reads the memo, releases its lock, runs `ProcessExec`, then inserts, so two instances resolving the same command at once both run it, as the delta's pool scenario (three instances on three threads) may. The delta and docs now say so. Trigger: a ruling on holding a per-argv in-flight marker (or an async lock) across the command, or on accepting the double run for interactive commands.
+- [ ] `PimPool` does not bound the instances out: `take` (src/pool.rs) limits each call to `max`, and `put` the idle ones, but nothing counts the instances taken and not yet put back, so two takes before a put hand out more than `max`. The delta and docs now say "per take". Trigger: a ruling on counting instances out (a `put` or a drop decrementing), or on keeping the bound per take as the contract.

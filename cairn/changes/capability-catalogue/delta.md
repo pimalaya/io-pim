@@ -3,6 +3,8 @@ cairn: delta
 change: capability-catalogue
 ---
 
+backends-with-their-own-network, created after this change and to be folded with it, modifies "Needs checked before any I/O" and "A copy filed once" below: the sender and store roles went, a send asking capabilities of the backends it is given and `PimMailSendMissing` naming the capability only. Fold that delta after this one.
+
 ## ADDED Requirements
 
 ### Requirement: A catalogue of capabilities
@@ -16,7 +18,7 @@ io-pim SHALL name each capability as a `const` string pimdir STORAGE.md Annex B 
 
 ### Requirement: A backend states what it implements
 
-A backend written through `pim_impl!` SHALL state, through `capabilities()`, exactly the capabilities whose methods it maps.
+A backend written through `pim_impl!` SHALL state, through `capabilities()`, exactly the capabilities the macro lists: each mapped to a function of the backend, or, listed without one, stated only, as a capability served through another method's params (`mail_submit_copy` through `mail_submit`). The macro checks no mapping: listing a capability the backend does not serve is the author's error.
 
 #### Scenario: SMTP states submission only
 - GIVEN io-smtp's backend mapping `mail_submit` only
@@ -43,7 +45,7 @@ A backend written through `pim_impl!` SHALL state, through `capabilities()`, exa
 
 ### Requirement: Secrets resolved inside I/O-free
 
-A secret SHALL be resolved by a coroutine over its backend's vocabulary yielding only I/O leaves, only when a backend needs it, at most once per memo however many backends name it, and read again after `forget`.
+A secret SHALL be resolved by a coroutine over its backend's vocabulary yielding only I/O leaves, only when a backend needs it, and read again after `forget`. A memo SHALL keep the value of a command once resolved, so a resolution starting after it takes the value without running the command again, however many backends name it; two resolutions running at once may both run the command, the memo being locked around its reads and writes only, not across the command.
 
 #### Scenario: Two backends, one command
 - GIVEN two backends of an account whose passwords name the same command, one memo
@@ -52,7 +54,7 @@ A secret SHALL be resolved by a coroutine over its backend's vocabulary yielding
 
 ### Requirement: One pool for one or many
 
-`PimPool` SHALL give a single instance until one was put back warm, then at most its maximum, idle ones first, and SHALL give back to the host the instances it does not keep.
+`PimPool` SHALL give a single instance per take until one was put back warm, then at most its maximum per take, idle ones first, and SHALL keep at most its maximum idle, giving back to the host the instances it does not keep. It does not count the instances taken and not yet put back: two takes before a put may hand out more than the maximum together.
 
 #### Scenario: First authentication failing
 - GIVEN a pool of maximum four, no instance warm, a wrong password

@@ -3,6 +3,8 @@ cairn: delta
 change: bound-layers-end-to-end
 ---
 
+This change was abandoned, superseded by capability-catalogue: what follows describes the removed design (bindings of backends by id and kind, layers asking the application for configuration and sessions, the secret module it added) and will never be folded. io-pim now has the `Pim` trait and `pim_impl!` (src/pim.rs), and `PimSecret` with its raw, command and memo forms (src/secret.rs).
+
 ## ADDED Requirements
 
 ### Secrets

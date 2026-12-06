@@ -23,7 +23,11 @@ pub struct PimPool<T> {
 }
 
 impl<T> PimPool<T> {
-    /// A pool handing out at most `max` instances at once, one at least.
+    /// A pool handing out at most `max` instances per [`Self::take`], one
+    /// at least, and keeping at most `max` idle.
+    ///
+    /// It does not count the instances taken and not yet put back: two
+    /// takes before a put may hand out more than `max` together.
     pub fn new(max: usize) -> Self {
         Self {
             max: max.max(1),

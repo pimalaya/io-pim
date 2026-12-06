@@ -38,13 +38,14 @@
 //! A backend resolves its credentials itself, through a [`secret`]
 //! source yielding only I/O requests, when it opens a session. A
 //! [`pool::PimPool`] hands out backend instances, one while none
-//! authenticated, then as many as its maximum, for an application
+//! authenticated, then as many as its maximum per take, for an application
 //! running one job or many at once.
 //!
 //! ## Features
 //!
 //! `std` adds [`secret::memo`], the memo resolving a secret command once
-//! for every backend naming it.
+//! for every backend naming it, as long as two resolutions do not run at
+//! once.
 
 extern crate alloc;
 

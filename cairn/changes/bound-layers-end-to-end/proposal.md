@@ -1,11 +1,13 @@
 ---
 cairn: change
 id: bound-layers-end-to-end
-status: active
+status: abandoned
 created: 2026-12-04
 ---
 
 # Bound layers, end to end
+
+Superseded by capability-catalogue (created 2026-12-05), which replaced this change's bindings, layers and secret module with a catalogue of capabilities behind one trait and `PimSecret`; closed without landing, its delta never folded.
 
 ## Why
 

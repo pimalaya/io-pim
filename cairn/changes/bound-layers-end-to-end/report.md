@@ -1,6 +1,7 @@
 ---
-cairn: note
-change: bound-layers-end-to-end
+cairn: change
+id: bound-layers-end-to-end
+part: report
 ---
 
 # Report, 2026-12-04

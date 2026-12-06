@@ -1,6 +1,7 @@
 ---
-cairn: note
-change: send-through-bound-layers
+cairn: change
+id: send-through-bound-layers
+part: report
 ---
 
 # Report, 2026-12-04

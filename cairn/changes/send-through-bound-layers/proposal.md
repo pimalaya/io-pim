@@ -1,11 +1,13 @@
 ---
 cairn: change
 id: send-through-bound-layers
-status: active
+status: abandoned
 created: 2026-12-04
 ---
 
 # Send through bound layers
+
+Superseded by capability-catalogue (created 2026-12-05), which replaced this change's bindings, layers and domain requests with a catalogue of capabilities behind one trait; closed without landing, its delta never folded.
 
 ## Why
 

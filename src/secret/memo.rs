@@ -1,7 +1,10 @@
 //! # Secret memo
 //!
 //! The values of secret commands, kept so that a command several
-//! backends of an account name runs once.
+//! backends of an account name runs once when their resolutions follow
+//! each other. Two resolutions running at once, as instances on
+//! threads, may both run it: the memo is locked around its reads and
+//! writes only, not across the command.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -52,7 +55,8 @@ pub struct PimSecretMemoCommand {
 
 impl<V: Yields<ProcessExec>> PimSecret<V> for PimSecretMemoCommand {
     /// Takes the value from the memo, else runs the command and keeps its
-    /// value.
+    /// value; a resolution of the same command running at once runs it
+    /// too.
     async fn get(&self, io: Io<V>) -> Result<SecretString, PimSecretError> {
         if let Some(value) = self.memo.get(&self.command.argv) {
             return Ok(value);

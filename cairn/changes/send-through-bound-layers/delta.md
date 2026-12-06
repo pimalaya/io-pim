@@ -3,6 +3,8 @@ cairn: delta
 change: send-through-bound-layers
 ---
 
+This change was abandoned, superseded by capability-catalogue: what follows describes the removed design (domain requests `PimMailSubmit` and `PimMailAdd`, a reply saying whether the copy was filed, bindings of endpoints) and will never be folded. io-pim now has `PimMailSubmitParams` and `PimMailSubmitOutput` (src/mail/submit.rs), whose output carries the `copy_id` of a copy the backend filed, and `pim_mail_send` decides the filing from the capabilities the backends state (`mail.submit.copy`, src/mail/send.rs).
+
 ## ADDED Requirements
 
 ### Mail submission
