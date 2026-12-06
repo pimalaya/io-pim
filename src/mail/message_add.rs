@@ -7,11 +7,11 @@ use alloc::{string::String, vec::Vec};
 
 /// The message to add, and where.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PimMailMessageAddParams {
+pub struct PimMailMessageAddParams<'a> {
     /// The collection receiving the message.
     pub collection: String,
     /// The message bytes.
-    pub message: Vec<u8>,
+    pub message: &'a [u8],
     /// The flags the stored message starts with.
     pub flags: Vec<String>,
 }

@@ -28,13 +28,14 @@ use crate::{
 
 /// The message to send, its envelope and the copy asked of it.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PimMailSendParams {
+pub struct PimMailSendParams<'a> {
     /// The envelope sender.
     pub from: String,
     /// The envelope recipients.
     pub rcpts: Vec<String>,
-    /// The message bytes, its `Bcc` field kept: the backend removes it.
-    pub message: Vec<u8>,
+    /// The message bytes, its `Bcc` field kept: the backend removes it
+    /// from what it transmits.
+    pub message: &'a [u8],
     /// The copy to file once sent, if any.
     pub copy: Option<PimMailSendCopy>,
 }
@@ -76,7 +77,7 @@ pub struct PimMailSendMissing {
 /// else `mail.message.add` of any, which the failure names.
 pub fn pim_mail_send_check<B: Pim>(
     backends: &[B],
-    params: &PimMailSendParams,
+    params: &PimMailSendParams<'_>,
 ) -> Result<(), PimMailSendMissing> {
     let copy = params.copy.is_some();
 
@@ -107,7 +108,7 @@ pub fn pim_mail_send_check<B: Pim>(
 /// never to be sent again.
 pub async fn pim_mail_send<B: Pim>(
     backends: &mut [B],
-    params: &PimMailSendParams,
+    params: &PimMailSendParams<'_>,
 ) -> Result<PimMailSendOutput, PimError> {
     let Some((sender, files)) = submitter(backends, params.copy.is_some()) else {
         return Err(PimError::Unsupported);
@@ -116,7 +117,7 @@ pub async fn pim_mail_send<B: Pim>(
     let submit = PimMailSubmitParams {
         from: params.from.clone(),
         rcpts: params.rcpts.clone(),
-        message: params.message.clone(),
+        message: params.message,
         copy: match (&params.copy, files) {
             (Some(copy), true) => Some(copy.collection.clone()),
             _ => None,
@@ -140,7 +141,7 @@ pub async fn pim_mail_send<B: Pim>(
 
     let add = PimMailMessageAddParams {
         collection: copy.collection.clone(),
-        message: submit.message,
+        message: params.message,
         flags: copy.flags.clone(),
     };
 

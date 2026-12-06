@@ -25,6 +25,44 @@ use crate::common::{assert_send, run_pure};
 #[derive(Debug)]
 struct Refusal;
 
+/// A submission as a backend of the tests keeps it, its message owned.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Submitted {
+    from: String,
+    rcpts: Vec<String>,
+    message: Vec<u8>,
+    copy: Option<String>,
+}
+
+impl From<&PimMailSubmitParams<'_>> for Submitted {
+    fn from(params: &PimMailSubmitParams<'_>) -> Self {
+        Self {
+            from: params.from.clone(),
+            rcpts: params.rcpts.clone(),
+            message: params.message.to_vec(),
+            copy: params.copy.clone(),
+        }
+    }
+}
+
+/// An addition as a backend of the tests keeps it, its message owned.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Added {
+    collection: String,
+    message: Vec<u8>,
+    flags: Vec<String>,
+}
+
+impl From<&PimMailMessageAddParams<'_>> for Added {
+    fn from(params: &PimMailMessageAddParams<'_>) -> Self {
+        Self {
+            collection: params.collection.clone(),
+            message: params.message.to_vec(),
+            flags: params.flags.clone(),
+        }
+    }
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Refused")
@@ -36,19 +74,19 @@ impl Error for Refusal {}
 /// A sender recording its submissions, failing them when told.
 #[derive(Default)]
 struct Sender {
-    submitted: Vec<PimMailSubmitParams>,
+    submitted: Vec<Submitted>,
     fail: bool,
 }
 
 async fn sender_submit(
     sender: &mut Sender,
-    params: &PimMailSubmitParams,
+    params: &PimMailSubmitParams<'_>,
 ) -> Result<PimMailSubmitOutput, PimError> {
     if sender.fail {
         return Err(PimError::failed(Refusal));
     }
 
-    sender.submitted.push(params.clone());
+    sender.submitted.push(params.into());
     Ok(PimMailSubmitOutput::default())
 }
 
@@ -61,14 +99,14 @@ pim_impl! {
 /// A sender filing the copy itself, naming its id.
 #[derive(Default)]
 struct FilingSender {
-    submitted: Vec<PimMailSubmitParams>,
+    submitted: Vec<Submitted>,
 }
 
 async fn filing_submit(
     sender: &mut FilingSender,
-    params: &PimMailSubmitParams,
+    params: &PimMailSubmitParams<'_>,
 ) -> Result<PimMailSubmitOutput, PimError> {
-    sender.submitted.push(params.clone());
+    sender.submitted.push(params.into());
     Ok(PimMailSubmitOutput {
         copy_id: Some(String::from("sent-1")),
     })
@@ -84,19 +122,19 @@ pim_impl! {
 /// A store recording its additions, failing them when told.
 #[derive(Default)]
 struct Store {
-    added: Vec<PimMailMessageAddParams>,
+    added: Vec<Added>,
     fail: bool,
 }
 
 async fn store_add(
     store: &mut Store,
-    params: &PimMailMessageAddParams,
+    params: &PimMailMessageAddParams<'_>,
 ) -> Result<PimMailMessageAddOutput, PimError> {
     if store.fail {
         return Err(PimError::failed(Refusal));
     }
 
-    store.added.push(params.clone());
+    store.added.push(params.into());
     Ok(PimMailMessageAddOutput {
         id: Some(String::from("42")),
     })
@@ -112,23 +150,23 @@ pim_impl! {
 /// with its submission.
 #[derive(Default)]
 struct Both {
-    submitted: Vec<PimMailSubmitParams>,
-    added: Vec<PimMailMessageAddParams>,
+    submitted: Vec<Submitted>,
+    added: Vec<Added>,
 }
 
 async fn both_submit(
     both: &mut Both,
-    params: &PimMailSubmitParams,
+    params: &PimMailSubmitParams<'_>,
 ) -> Result<PimMailSubmitOutput, PimError> {
-    both.submitted.push(params.clone());
+    both.submitted.push(params.into());
     Ok(PimMailSubmitOutput::default())
 }
 
 async fn both_add(
     both: &mut Both,
-    params: &PimMailMessageAddParams,
+    params: &PimMailMessageAddParams<'_>,
 ) -> Result<PimMailMessageAddOutput, PimError> {
-    both.added.push(params.clone());
+    both.added.push(params.into());
     Ok(PimMailMessageAddOutput {
         id: Some(String::from("7")),
     })
@@ -138,6 +176,37 @@ pim_impl! {
     impl[] for Both {
         mail_submit => both_submit,
         mail_message_add => both_add,
+    }
+}
+
+/// A backend submitting and adding, keeping where the bytes of each
+/// message it was handed live.
+#[derive(Default)]
+struct Witness {
+    submitted: Vec<usize>,
+    added: Vec<usize>,
+}
+
+async fn witness_submit(
+    witness: &mut Witness,
+    params: &PimMailSubmitParams<'_>,
+) -> Result<PimMailSubmitOutput, PimError> {
+    witness.submitted.push(params.message.as_ptr() as usize);
+    Ok(PimMailSubmitOutput::default())
+}
+
+async fn witness_add(
+    witness: &mut Witness,
+    params: &PimMailMessageAddParams<'_>,
+) -> Result<PimMailMessageAddOutput, PimError> {
+    witness.added.push(params.message.as_ptr() as usize);
+    Ok(PimMailMessageAddOutput::default())
+}
+
+pim_impl! {
+    impl[] for Witness {
+        mail_submit => witness_submit,
+        mail_message_add => witness_add,
     }
 }
 
@@ -151,11 +220,11 @@ pim_backend! {
     }
 }
 
-fn params(copy: bool) -> PimMailSendParams {
+fn params(copy: bool) -> PimMailSendParams<'static> {
     PimMailSendParams {
         from: String::from("alice@localhost"),
         rcpts: vec![String::from("bob@localhost")],
-        message: b"Subject: hello\r\n\r\nhello\r\n".to_vec(),
+        message: b"Subject: hello\r\n\r\nhello\r\n",
         copy: copy.then(|| PimMailSendCopy {
             collection: String::from("Sent"),
             flags: vec![String::from("\\Seen")],
@@ -163,7 +232,7 @@ fn params(copy: bool) -> PimMailSendParams {
     }
 }
 
-fn submitted(backend: &Backend) -> &[PimMailSubmitParams] {
+fn submitted(backend: &Backend) -> &[Submitted] {
     match backend {
         Backend::Sender(sender) => &sender.submitted,
         Backend::Filing(sender) => &sender.submitted,
@@ -172,7 +241,7 @@ fn submitted(backend: &Backend) -> &[PimMailSubmitParams] {
     }
 }
 
-fn added(backend: &Backend) -> &[PimMailMessageAddParams] {
+fn added(backend: &Backend) -> &[Added] {
     match backend {
         Backend::Store(store) => &store.added,
         Backend::Both(both) => &both.added,
@@ -369,4 +438,19 @@ fn a_copy_needs_a_filing_submitter_or_an_adding_backend() {
         pim_mail_send_check(&[Backend::Both(Both::default())], &params(true)),
         Ok(())
     );
+}
+
+/// The submission and the copy are handed the bytes the caller holds: a
+/// send makes no copy of the message.
+#[test]
+fn a_send_hands_each_backend_the_bytes_of_the_caller() {
+    let params = params(true);
+    let message = params.message.as_ptr() as usize;
+    let mut backends = [Witness::default()];
+
+    let sent = run_pure(pim_mail_send(&mut backends, &params));
+
+    assert!(matches!(sent, Ok(PimMailSendOutput::Filed(None))));
+    assert_eq!(backends[0].submitted, [message]);
+    assert_eq!(backends[0].added, [message]);
 }

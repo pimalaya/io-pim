@@ -25,3 +25,12 @@ A backend written through `pim_impl!` SHALL state, through `capabilities()`, exa
 - GIVEN io-smtp's backend mapping `mail_submit` only
 - WHEN an application reads its capabilities
 - THEN it gets `["mail.submit"]`, and `mail_message_add` answers `Unsupported`
+
+### Requirement: Params borrowing what they carry
+
+The params type of every method of the catalogue SHALL take exactly one lifetime, that of the data it borrows. The catalogue SHALL name each params type without it, `Pim`, `pim_impl!` and `pim_backend!` writing it themselves. A backend keeping something of the params past the call SHALL copy it.
+
+#### Scenario: A backend recording what it served
+- GIVEN a backend keeping the submissions it served
+- WHEN it is handed the params of one
+- THEN it copies the fields it keeps, the params ending with the call

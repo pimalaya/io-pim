@@ -19,14 +19,14 @@ use crate::common::{assert_send, run_pure};
 /// A backend submitting only, recording what it submitted.
 #[derive(Default)]
 struct Submitter {
-    submitted: Vec<PimMailSubmitParams>,
+    submitted: Vec<Vec<u8>>,
 }
 
 async fn submitter_submit(
     backend: &mut Submitter,
-    params: &PimMailSubmitParams,
+    params: &PimMailSubmitParams<'_>,
 ) -> Result<PimMailSubmitOutput, PimError> {
-    backend.submitted.push(params.clone());
+    backend.submitted.push(params.message.to_vec());
     Ok(PimMailSubmitOutput::default())
 }
 
@@ -44,7 +44,7 @@ struct Store<T> {
 
 async fn store_submit<T: Send>(
     _backend: &mut Store<T>,
-    params: &PimMailSubmitParams,
+    params: &PimMailSubmitParams<'_>,
 ) -> Result<PimMailSubmitOutput, PimError> {
     Ok(PimMailSubmitOutput {
         copy_id: params.copy.clone(),
@@ -53,9 +53,9 @@ async fn store_submit<T: Send>(
 
 async fn store_add<T: From<Vec<u8>> + Send>(
     backend: &mut Store<T>,
-    params: &PimMailMessageAddParams,
+    params: &PimMailMessageAddParams<'_>,
 ) -> Result<PimMailMessageAddOutput, PimError> {
-    backend.added.push(T::from(params.message.clone()));
+    backend.added.push(T::from(params.message.to_vec()));
     Ok(PimMailMessageAddOutput {
         id: Some(String::from("1")),
     })
@@ -133,7 +133,7 @@ fn an_enum_of_backends_goes_to_the_variant() {
     assert!(AppOwn::mail_message_add(&backend));
 
     let add = PimMailMessageAddParams {
-        message: b"hello".to_vec(),
+        message: b"hello",
         ..Default::default()
     };
     let added = run_pure(assert_send(Pim::mail_message_add(&mut backend, &add))).unwrap();

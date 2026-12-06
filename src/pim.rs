@@ -19,7 +19,9 @@ use crate::{capability::PimCapability, error::PimError};
 ///
 /// Methods are listed with their docs, params, output and capability;
 /// states are capabilities a backend states without a method of their
-/// own, served through another method's params.
+/// own, served through another method's params. The params are named in
+/// brackets, without the lifetime of what they borrow, which each macro
+/// writes itself.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __pim_catalogue {
@@ -32,14 +34,14 @@ macro_rules! __pim_catalogue {
                     #[doc = "collection its copy belongs in only to a backend stating"]
                     #[doc = "`mail.submit.copy`."]
                     mail_submit,
-                    $crate::mail::submit::PimMailSubmitParams,
+                    [$crate::mail::submit::PimMailSubmitParams],
                     $crate::mail::submit::PimMailSubmitOutput,
                     $crate::capability::MAIL_SUBMIT
                 )
                 (
                     #[doc = "Adds a message to a collection (`mail.message.add`)."]
                     mail_message_add,
-                    $crate::mail::message_add::PimMailMessageAddParams,
+                    [$crate::mail::message_add::PimMailMessageAddParams],
                     $crate::mail::message_add::PimMailMessageAddOutput,
                     $crate::capability::MAIL_MESSAGE_ADD
                 )
@@ -54,7 +56,7 @@ macro_rules! __pim_catalogue {
 macro_rules! __pim_trait {
     (
         []
-        methods { $(($(#[$doc:meta])* $method:ident, $params:ty, $output:ty, $capability:path))* }
+        methods { $(($(#[$doc:meta])* $method:ident, [$($params:tt)+], $output:ty, $capability:path))* }
         states { $(($state:ident, $state_capability:path))* }
     ) => {
         /// What [`pim_impl!`](crate::pim_impl) reads of each capability, by
@@ -64,7 +66,7 @@ macro_rules! __pim_trait {
             $(
                 #[allow(missing_docs)]
                 pub mod $method {
-                    pub type Params = $params;
+                    pub type Params<'a> = $($params)+<'a>;
                     pub type Output = $output;
                     pub const NAME: $crate::capability::PimCapability = $capability;
                 }
@@ -93,7 +95,7 @@ macro_rules! __pim_trait {
                 $(#[$doc])*
                 fn $method(
                     &mut self,
-                    params: &$params,
+                    params: &$($params)+<'_>,
                 ) -> impl Future<Output = Result<$output, PimError>> + Send {
                     let _ = params;
                     async { Err(PimError::Unsupported) }
@@ -145,7 +147,7 @@ macro_rules! pim_impl {
             $($(
                 fn $method(
                     &mut self,
-                    params: &$crate::pim::__by_method::$method::Params,
+                    params: &$crate::pim::__by_method::$method::Params<'_>,
                 ) -> impl ::core::future::Future<
                     Output = ::core::result::Result<
                         $crate::pim::__by_method::$method::Output,
@@ -205,7 +207,7 @@ macro_rules! pim_backend {
 macro_rules! __pim_backend {
     (
         [$name:ident $variants:tt]
-        methods { $(($(#[$doc:meta])* $method:ident, $params:ty, $output:ty, $capability:path))* }
+        methods { $(($(#[$doc:meta])* $method:ident, [$($params:tt)+], $output:ty, $capability:path))* }
         states { $($states:tt)* }
     ) => {
         impl $crate::pim::Pim for $name {
@@ -218,7 +220,7 @@ macro_rules! __pim_backend {
             $(
                 async fn $method(
                     &mut self,
-                    params: &$params,
+                    params: &$($params)+<'_>,
                 ) -> ::core::result::Result<$output, $crate::error::PimError> {
                     $crate::__pim_arm!(self, $variants, ref mut backend => {
                         $crate::pim::Pim::$method(backend, params).await

@@ -35,3 +35,12 @@ The mail domain coroutines over the application's backends: sending a message an
 - GIVEN a backend stating `mail.submit` and another stating `mail.message.add` whose addition fails
 - WHEN a message with a copy is sent
 - THEN the send succeeds reporting the unfiled copy, and the message was submitted once
+
+### Requirement: The message lent
+
+The params of `mail.submit`, of `mail.message.add` and of a send SHALL borrow the bytes of the message (`message: &[u8]`), and `pim_mail_send` SHALL hand each backend the bytes its caller holds, copying none. A backend needing bytes of its own, or bytes changed (a `Bcc` field removed from what it transmits), SHALL make that copy itself, and only then.
+
+#### Scenario: A send with a copy
+- GIVEN one backend stating `mail.submit` and `mail.message.add`
+- WHEN a message is sent with a copy
+- THEN the submission and the addition are both handed the bytes at the address the caller holds them
