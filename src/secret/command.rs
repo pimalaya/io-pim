@@ -8,11 +8,8 @@ use alloc::{
     vec::Vec,
 };
 
-use io_free::{
-    io::Io,
-    process::{ProcessCommand, ProcessExec},
-    vocab::Yields,
-};
+use io_free::{io::Io, vocab::Yields};
+use io_process::{ProcessAsk, ProcessCommand, ProcessExec};
 use log::debug;
 use secrecy::SecretString;
 

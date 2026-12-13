@@ -7,10 +7,10 @@ use std::{future::Future, pin::pin};
 
 use io_free::{
     buffer::ReadBuffer,
-    process::{ProcessCommand, ProcessExec, ProcessOutput},
     pump::{Pump, PumpState},
     vocab,
 };
+use io_process::{ProcessCommand, ProcessExec, ProcessOutput};
 
 vocab! {
     Test, TestYield, TestOutput {

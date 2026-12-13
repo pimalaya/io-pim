@@ -22,11 +22,13 @@ std = []
 
 [dependencies]
 io-free = { version = "0.1", default-features = false }
+io-process = { version = "0.1", default-features = false }
 log = { version = "0.4", default-features = false }
 secrecy = { version = "0.10", default-features = false }
 
 [patch.crates-io]
 io-free = { git = "https://github.com/pimalaya/io-free", branch = "master" }
+io-process = { git = "https://github.com/pimalaya/io-process", branch = "master" }
 
 [[test]]
 name = "secret"

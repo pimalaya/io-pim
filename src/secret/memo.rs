@@ -10,7 +10,8 @@ use std::sync::{Mutex, PoisonError};
 
 use alloc::{collections::BTreeMap, string::String, sync::Arc, vec::Vec};
 
-use io_free::{io::Io, process::ProcessExec, vocab::Yields};
+use io_free::{io::Io, vocab::Yields};
+use io_process::ProcessExec;
 use secrecy::SecretString;
 
 use crate::secret::{PimSecret, PimSecretError, command::PimSecretCommand};
