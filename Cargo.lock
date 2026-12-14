@@ -13,6 +13,7 @@ version = "0.1.0"
 dependencies = [
  "io-free",
  "io-process",
+ "io-process-std",
  "log",
  "secrecy",
 ]
@@ -23,6 +24,16 @@ version = "0.1.0"
 source = "git+https://github.com/pimalaya/io-process?branch=master#b34323a7a04a4999c14ea762f153456e6f00111d"
 dependencies = [
  "io-free",
+]
+
+[[package]]
+name = "io-process-std"
+version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-process-std?branch=master#2971f513173f91e4b7e080c9cf9e6d1a84e70f62"
+dependencies = [
+ "io-free",
+ "io-process",
+ "log",
 ]
 
 [[package]]

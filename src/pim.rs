@@ -124,7 +124,9 @@ impl Pim for () {}
 /// trailing `close => function` releases what the backend holds.
 ///
 /// ```ignore
-/// io_pim::pim_impl! {
+/// use io_pim::pim_impl;
+///
+/// pim_impl! {
 ///     impl[S, V] for SmtpPimBackend<S, V> where [S: PimSecret<V>, V: SmtpPimVocab] {
 ///         mail_submit => smtp_pim_submit,
 ///     }
@@ -174,7 +176,9 @@ macro_rules! pim_impl {
 /// compiled out still builds.
 ///
 /// ```ignore
-/// io_pim::pim_backend! {
+/// use io_pim::pim_backend;
+///
+/// pim_backend! {
 ///     pub enum AppBackend {
 ///         #[cfg(feature = "smtp")]
 ///         Smtp(SmtpPimBackend<AppSecret, App>),

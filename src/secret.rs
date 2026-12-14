@@ -35,7 +35,9 @@ pub trait PimSecret<V>: Send + Sync {
 /// [`PimSecret`] for it over any vocabulary its sources accept.
 ///
 /// ```ignore
-/// io_pim::pim_secret! {
+/// use io_pim::pim_secret;
+///
+/// pim_secret! {
 ///     pub enum AppSecret {
 ///         Raw(PimSecretRaw),
 ///         Command(PimSecretMemoCommand),
