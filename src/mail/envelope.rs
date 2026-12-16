@@ -196,3 +196,95 @@ fn has_attachment(part: &MimeEntity, protocol: bool) -> bool {
         has_attachment(&part.entity, protocol)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{string::ToString, vec, vec::Vec};
+
+    use crate::mail::envelope::*;
+
+    #[test]
+    fn a_message_holding_no_header_field_has_no_envelope() {
+        assert!(pim_envelope(b"").is_none());
+        assert!(pim_envelope(b"\r\nbody only\r\n").is_none());
+    }
+
+    #[test]
+    fn an_envelope_reads_ids_addresses_date_and_size() {
+        let raw = b"Message-ID: <m@x>\r\n\
+            In-Reply-To: <a@x> <b@x>\r\n\
+            Subject:  =?utf-8?Q?caf=C3=A9?=  \r\n\
+            From: =?utf-8?Q?B=C3=A9a?= <bea@x>, <>\r\n\
+            To: one@x, Two <two@x>\r\n\
+            Date: Tue, 1 Jul 2003 10:52:37 +0200\r\n\
+            \r\n\
+            body\r\n";
+        let envelope = pim_envelope(raw).unwrap();
+
+        assert_eq!(Some("m@x".to_string()), envelope.message_id);
+        assert_eq!(vec!["a@x", "b@x"], envelope.in_reply_to);
+        assert_eq!(Some("café".to_string()), envelope.subject);
+        let from = Vec::from_iter(envelope.from.iter().map(|a| (a.name.as_deref(), &*a.email)));
+        assert_eq!(vec![(Some("Béa"), "bea@x")], from);
+        let to = Vec::from_iter(envelope.to.iter().map(|a| (a.name.as_deref(), &*a.email)));
+        assert_eq!(vec![(None, "one@x"), (Some("Two"), "two@x")], to);
+        let date = envelope.date.unwrap().to_rfc3339();
+        assert_eq!("2003-07-01T10:52:37+02:00", date);
+        assert_eq!(Some(raw.len() as u64), envelope.size);
+        assert_eq!(Some(false), envelope.has_attachment);
+        assert!(envelope.id.is_empty() && envelope.flags.is_empty());
+    }
+
+    #[test]
+    fn a_blank_subject_and_a_bad_date_read_as_none() {
+        let envelope = pim_envelope(b"Subject:   \r\nDate: someday\r\n\r\n").unwrap();
+        assert_eq!(None, envelope.subject);
+        assert_eq!(None, envelope.date);
+    }
+
+    #[test]
+    fn an_attachment_is_a_leaf_neither_inline_nor_a_signature() {
+        let attached = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
+            --b\r\nContent-Type: application/pdf\r\n\r\n%PDF\r\n\
+            --b--\r\n";
+        let signed = b"Content-Type: multipart/signed; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
+            --b\r\nContent-Type: application/pgp-signature\r\n\r\nsig\r\n\
+            --b--\r\n";
+        let inline = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: image/png\r\nContent-Disposition: inline\r\n\r\npng\r\n\
+            --b--\r\n";
+        let attachment = |raw: &[u8]| pim_envelope(raw).unwrap().has_attachment;
+
+        assert_eq!(Some(true), attachment(attached));
+        assert_eq!(Some(false), attachment(signed));
+        assert_eq!(Some(false), attachment(inline));
+    }
+
+    #[test]
+    fn a_page_counts_from_one_and_tells_whether_one_follows() {
+        let envelopes = || {
+            let ids = ["1", "2", "3", "4", "5"];
+            Vec::from_iter(ids.map(|id| PimEnvelope {
+                id: id.to_string(),
+                ..Default::default()
+            }))
+        };
+        let page = |page, size| {
+            let (kept, more) = pim_envelopes_page(envelopes(), page, size);
+            (
+                Vec::from_iter(kept.into_iter().map(|e| e.id)).join(","),
+                more,
+            )
+        };
+
+        assert_eq!(("1,2,3,4,5".into(), false), page(3, None));
+        assert_eq!(("1,2".into(), true), page(0, Some(2)));
+        assert_eq!(("1,2".into(), true), page(1, Some(2)));
+        assert_eq!(("3,4".into(), true), page(2, Some(2)));
+        assert_eq!(("5".into(), false), page(3, Some(2)));
+        assert_eq!((String::new(), false), page(4, Some(2)));
+        assert_eq!(("1,2,3,4,5".into(), false), page(1, Some(5)));
+    }
+}

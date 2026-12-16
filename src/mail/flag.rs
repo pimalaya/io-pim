@@ -188,3 +188,36 @@ pub fn pim_flags(flags: impl IntoIterator<Item = PimFlag>) -> Vec<PimFlag> {
     flags.dedup_by_key(|flag| key(flag));
     flags
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use crate::mail::flag::*;
+
+    #[test]
+    fn a_keyword_reads_off_one_prefix_case_insensitive() {
+        let iana = |raw: &str| PimFlag::from_raw(raw).iana;
+        assert_eq!(Some(PimFlagIana::Seen), iana("\\seen"));
+        assert_eq!(Some(PimFlagIana::Junk), iana("$junk"));
+        assert_eq!(Some(PimFlagIana::Junk), iana("Junk"));
+        assert_eq!(Some(PimFlagIana::NotJunk), iana("$NotJunk"));
+        assert_eq!(Some(PimFlagIana::MdnSent), iana("$mdnsent"));
+        assert_eq!(None, iana("\\$Junk"));
+        assert_eq!(None, iana("Work"));
+
+        let important = PimFlag::from_iana(PimFlagIana::Important);
+        assert_eq!("$Important", important.raw);
+        assert_eq!("mdn-sent", PimFlagIana::MdnSent.name());
+    }
+
+    /// Keywords first in the registry's order, then the others by their
+    /// lowercase spelling, each once.
+    #[test]
+    fn flags_sort_keywords_first_and_keep_each_once() {
+        let raws = ["b", "$Junk", "\\SEEN", "A", "\\Seen", "\\Flagged", "B"];
+        let flags = pim_flags(raws.map(PimFlag::from_raw));
+        let flags = Vec::from_iter(flags.iter().map(|flag| flag.raw.as_str()));
+        assert_eq!(["\\SEEN", "\\Flagged", "$Junk", "A", "b"].as_slice(), flags);
+    }
+}

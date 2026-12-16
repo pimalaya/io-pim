@@ -57,3 +57,49 @@ pub fn pim_date(raw: &str) -> Option<DateTime<FixedOffset>> {
     let date = DateTime::parse_from_rfc2822(raw);
     date.or_else(|_| DateTime::parse_from_rfc2822(bare)).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{string::ToString, vec, vec::Vec};
+
+    use crate::mail::header::*;
+
+    #[test]
+    fn a_date_with_a_wrong_day_of_week_reads_without_it() {
+        let right = pim_date("Tue, 1 Jul 2003 10:52:37 +0200").unwrap();
+        let wrong = pim_date("  Mon, 1 Jul 2003 10:52:37 +0200 ").unwrap();
+        assert_eq!(right, wrong);
+        assert_eq!("2003-07-01T10:52:37+02:00", wrong.to_rfc3339());
+        assert_eq!(None, pim_date("Mon, someday"));
+        assert_eq!(None, pim_date(""));
+    }
+
+    #[test]
+    fn a_message_id_loses_its_blanks_and_one_pair_of_brackets() {
+        assert_eq!(Some("a@b".to_string()), pim_message_id("  <a@b>  "));
+        assert_eq!(Some("a@b".to_string()), pim_message_id("a@b"));
+        assert_eq!(Some("<a@b>".to_string()), pim_message_id("<<a@b>>"));
+        assert_eq!(Some("a@b".to_string()), pim_message_id("< a@b >"));
+        assert_eq!(None, pim_message_id("<>"));
+        assert_eq!(None, pim_message_id("  "));
+    }
+
+    #[test]
+    fn in_reply_to_ids_are_read_off_brackets_else_blanks() {
+        let ids = |raw| pim_message_ids(raw);
+        let expected: Vec<_> = vec!["a@b", "c@d"];
+        assert_eq!(expected, ids("<a@b> <c@d>"));
+        assert_eq!(expected, ids("x <a@b> comment<c@d> y"));
+        assert_eq!(expected, ids("a@b\r\n c@d"));
+        assert!(ids("<a@b").is_empty());
+        assert!(ids("<> <  >").is_empty());
+    }
+
+    #[test]
+    fn header_bytes_fall_back_to_windows_1252_and_lose_line_breaks() {
+        assert_eq!("café", pim_header_decode(b"caf\xe9"));
+        assert_eq!("€", pim_header_decode(b"\x80"));
+        assert_eq!("café", pim_header_decode(b"=?utf-8?Q?caf=C3=A9?="));
+        assert_eq!("a b", pim_header_decode(b"a\r\n b"));
+    }
+}

@@ -254,3 +254,108 @@ pub fn pim_mailbox_holds(kind: &str, name: &str, children: &[String]) -> PimErro
     let text = format!("Cannot delete {kind} `{name}`: it holds `{children}`; delete them first");
     PimError::new(PimErrorCode::Backend, text)
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{
+        string::{String, ToString},
+        vec,
+    };
+
+    use crate::{error::PimError, mail::mailbox::*};
+
+    #[test]
+    fn a_role_reads_off_its_wire_spelling() {
+        assert_eq!(Some(PimMailboxRole::Junk), PimMailboxRole::known("\\Junk"));
+        assert_eq!(Some(PimMailboxRole::Junk), PimMailboxRole::known("SPAM"));
+        assert_eq!(Some(PimMailboxRole::Sent), PimMailboxRole::known("Sent"));
+        assert_eq!(None, PimMailboxRole::known("Work"));
+        assert_eq!("junk", PimMailboxRole::Junk.name());
+
+        let other = PimMailboxRole::parse("X-Custom");
+        assert_eq!(PimMailboxRole::Other("X-Custom".into()), other);
+        assert_eq!("X-Custom", other.name());
+    }
+
+    fn listed() -> [(&'static str, Option<&'static str>, Option<PimMailboxRole>); 5] {
+        [
+            ("1", Some("INBOX"), Some(PimMailboxRole::Inbox)),
+            ("2", Some("Archive"), None),
+            ("3", Some("Corbeille"), Some(PimMailboxRole::Trash)),
+            ("4", Some("Sent"), None),
+            ("5", Some("Envoyés"), Some(PimMailboxRole::Sent)),
+        ]
+    }
+
+    fn resolve(mailbox: &str) -> Result<Option<String>> {
+        pim_mailbox_resolve(mailbox, listed())
+    }
+
+    /// An id first, then a name, then a role: a folder named `Sent` wins
+    /// over the one carrying the sent role.
+    #[test]
+    fn a_mailbox_resolves_by_id_then_name_then_role() {
+        assert_eq!(Some("3".to_string()), resolve("3").unwrap());
+        assert_eq!(Some("2".to_string()), resolve("Archive").unwrap());
+        assert_eq!(Some("3".to_string()), resolve("trash").unwrap());
+        assert_eq!(Some("4".to_string()), resolve("Sent").unwrap());
+        assert_eq!(Some("5".to_string()), resolve("sent").unwrap());
+        assert_eq!(None, resolve("Drafts").unwrap());
+        assert_eq!(None, resolve("archive").unwrap());
+    }
+
+    #[test]
+    fn several_mailboxes_of_a_name_or_a_role_are_refused() {
+        let names = [("a", Some("Work"), None), ("b", Some("Work"), None)];
+        let err = pim_mailbox_resolve("Work", names).unwrap_err();
+        assert_eq!("backend", err.code.name());
+        assert_eq!(
+            "Several mailboxes are named `Work` (a, b): pass the mailbox id",
+            err.text
+        );
+
+        let trash = Some(PimMailboxRole::Trash);
+        let roles = [("a", Some("Bin"), trash.clone()), ("b", Some("Old"), trash)];
+        let err = pim_mailbox_resolve("\\Trash", roles.clone()).unwrap_err();
+        let text = "Several mailboxes carry the `trash` role (a, b): pass the mailbox id, or \
+            set `mailbox.alias.trash` in your configuration";
+        assert_eq!(text, err.text);
+
+        let roles = roles.map(|(id, _, role)| (id, role));
+        let err = pim_mailbox_role(PimMailboxRole::Trash, roles).unwrap_err();
+        assert_eq!(text, err.text);
+    }
+
+    #[test]
+    fn the_one_mailbox_of_a_role_or_none() {
+        let listed = listed().map(|(id, _, role)| (id, role));
+        let trash = pim_mailbox_role(PimMailboxRole::Trash, listed.clone());
+        assert_eq!(Some("3".to_string()), trash.unwrap());
+        let drafts = pim_mailbox_role(PimMailboxRole::Drafts, listed);
+        assert_eq!(None, drafts.unwrap());
+    }
+
+    #[test]
+    fn the_refusals_of_a_level_a_duplicate_and_a_parent() {
+        assert!(pim_mailbox_level("a.b", '/').is_ok());
+        let err = pim_mailbox_level("a/b", '/').unwrap_err();
+        assert_eq!("backend", err.code.name());
+        let text = "Mailbox name `a/b` must not hold `/`, the hierarchy delimiter: it names \
+            one level of the hierarchy";
+        assert_eq!(text, err.text);
+
+        let err = pim_mailbox_duplicate("Work", None);
+        assert_eq!("mailbox-duplicate", err.code.name());
+        assert_eq!("Cannot create mailbox `Work`: it exists already", err.text);
+        assert!(err.sources.is_empty());
+
+        let cause = PimError::new(PimErrorCode::Backend, "NO [ALREADYEXISTS]");
+        let err = pim_mailbox_duplicate("Work", Some(&cause));
+        assert_eq!(vec!["backend: NO [ALREADYEXISTS]"], err.sources);
+
+        let children = ["Work/A".to_string(), "Work/B".to_string()];
+        let err = pim_mailbox_holds("Maildir", "Work", &children);
+        let text = "Cannot delete Maildir `Work`: it holds `Work/A`, `Work/B`; delete them first";
+        assert_eq!(text, err.text);
+    }
+}

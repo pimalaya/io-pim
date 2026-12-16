@@ -228,3 +228,144 @@ pub fn pim_message_missing(id: &str) -> (Option<String>, PimError) {
     let err = PimError::new(PimErrorCode::MessageNotFound, text);
     (Some(id.to_string()), err)
 }
+
+#[cfg(test)]
+mod tests {
+    use core::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
+    use alloc::{
+        format,
+        string::{String, ToString},
+        vec,
+        vec::Vec,
+    };
+
+    use io_free::{io::Io, vocab};
+
+    use crate::mail::{message::*, search::PimSearchMatch};
+
+    vocab! {
+        Hand, HandYield, HandOutput {
+            Match(PimSearchMatch),
+        }
+    }
+
+    const IO: Io<Hand> = Io::new();
+
+    /// A backend whose trash, mailboxes and messages are given, telling
+    /// each write it was asked.
+    struct Trash {
+        trash: Option<&'static str>,
+        writes: Vec<String>,
+    }
+
+    impl PimMessageMove<Hand> for Trash {
+        async fn message_move(
+            &mut self,
+            _io: Io<Hand>,
+            from: &str,
+            to: &str,
+            ids: &[&str],
+        ) -> Result<PimMessagesDone> {
+            self.writes.push(format!("move {from} {to}"));
+            Ok(pim_messages_found(ids, |id| id != "9"))
+        }
+    }
+
+    impl PimMessageTrash<Hand> for Trash {
+        async fn mailbox_trash(&mut self, _io: Io<Hand>) -> Result<Option<String>> {
+            Ok(self.trash.map(String::from))
+        }
+
+        async fn mailbox_resolve(&mut self, _io: Io<Hand>, mailbox: &str) -> Result<String> {
+            Ok(match mailbox {
+                "trash" | "Bin" => String::from("bin-id"),
+                mailbox => format!("{mailbox}-id"),
+            })
+        }
+
+        async fn message_expunge(
+            &mut self,
+            _io: Io<Hand>,
+            mailbox: &str,
+            ids: &[&str],
+        ) -> Result<PimMessagesDeleted> {
+            self.writes.push(format!("expunge {mailbox}"));
+            let count = ids.len();
+            let (deletion, errors) = (PimDeletion::Flagged, Vec::new());
+            Ok(PimMessagesDeleted {
+                deletion,
+                count,
+                errors,
+            })
+        }
+    }
+
+    /// Runs a coroutine asking nothing of the host.
+    fn run<F: Future>(future: F) -> F::Output {
+        let mut cx = Context::from_waker(Waker::noop());
+        match pin!(future).poll(&mut cx) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("the backend asked the host"),
+        }
+    }
+
+    fn delete(
+        trash: Option<&'static str>,
+        given: Option<&str>,
+        mailbox: &str,
+    ) -> (Option<(PimDeletion, usize, usize)>, Vec<String>) {
+        let mut backend = Trash {
+            trash,
+            writes: Vec::new(),
+        };
+        let deleted = run(backend.message_delete(IO, mailbox, &["1", "9"], given));
+        let deleted = deleted.unwrap();
+        let deleted = deleted.map(|d| (d.deletion, d.count, d.errors.len()));
+        (deleted, backend.writes)
+    }
+
+    #[test]
+    fn a_deletion_without_a_trash_writes_nothing() {
+        assert_eq!((None, vec![]), delete(None, None, "INBOX"));
+    }
+
+    #[test]
+    fn a_deletion_moves_to_the_trash_given_else_the_one_marked() {
+        let moved = Some((PimDeletion::Trashed, 1, 1));
+        let given = delete(None, Some("Bin"), "INBOX");
+        assert_eq!((moved, vec![String::from("move INBOX-id bin-id")]), given);
+        let marked = delete(Some("marked"), None, "INBOX");
+        assert_eq!(
+            (moved, vec![String::from("move INBOX-id marked-id")]),
+            marked
+        );
+    }
+
+    /// The trash given by role or name resolves to the mailbox itself.
+    #[test]
+    fn a_deletion_in_the_trash_expunges() {
+        let expunged = Some((PimDeletion::Flagged, 2, 0));
+        let deleted = delete(None, Some("trash"), "Bin");
+        assert_eq!((expunged, vec![String::from("expunge bin-id")]), deleted);
+    }
+
+    #[test]
+    fn a_write_reaches_the_ids_found_and_misses_the_others_in_order() {
+        let done = pim_messages_found(&["1", "2", "3", "2"], |id| id == "2");
+        assert_eq!(2, done.count);
+        let errors = Vec::from_iter(done.errors.iter().map(|(id, err)| {
+            let id = id.as_deref().unwrap_or_default().to_string();
+            (id, err.code.name(), err.text.clone())
+        }));
+        let missing = |id: &str| {
+            let text = String::from("Message not found in the mailbox");
+            (id.to_string(), "message-not-found", text)
+        };
+        assert_eq!(vec![missing("1"), missing("3")], errors);
+    }
+}

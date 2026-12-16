@@ -51,3 +51,36 @@ pub fn pim_part_is_protocol(subtype: &[u8], position: usize) -> bool {
     subtype.eq_ignore_ascii_case(b"encrypted")
         || (subtype.eq_ignore_ascii_case(b"signed") && position > 1)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::mail::part::*;
+
+    #[test]
+    fn a_media_type_off_the_wire_is_lowered_or_plain_text() {
+        assert_eq!("image/png", pim_media_type(b"IMAGE", b"Png"));
+        assert_eq!("text/plain", pim_media_type(b"", b"png"));
+        assert_eq!("text/plain", pim_media_type(b"image", b"p ng"));
+        assert_eq!("text/plain", pim_media_type(b"image", b"p/ng"));
+    }
+
+    #[test]
+    fn a_leaf_marks_an_attachment_by_disposition_else_type() {
+        let marks = pim_part_marks_attachment;
+        assert!(marks("text/plain", Some(b"attachment"), false, false));
+        assert!(!marks("application/pdf", Some(b"INLINE"), false, false));
+        assert!(marks("application/pdf", Some(b""), false, false));
+        assert!(marks("application/pdf", None, false, false));
+        assert!(!marks("image/png", None, true, false));
+        assert!(!marks("text/html", None, false, false));
+        assert!(!marks("application/pdf", Some(b"attachment"), false, true));
+    }
+
+    #[test]
+    fn a_protocol_part_is_a_signature_or_any_encrypted_part() {
+        assert!(!pim_part_is_protocol(b"signed", 1));
+        assert!(pim_part_is_protocol(b"Signed", 2));
+        assert!(pim_part_is_protocol(b"encrypted", 1));
+        assert!(!pim_part_is_protocol(b"mixed", 2));
+    }
+}

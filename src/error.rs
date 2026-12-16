@@ -143,3 +143,29 @@ pub fn pim_text_sanitize(text: &str) -> String {
     });
     safe.collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{string::String, vec};
+
+    use crate::error::*;
+
+    #[test]
+    fn sanitize_replaces_control_and_bidi_characters() {
+        let text = "a\x1b[31mb\u{202e}c\u{2066}d\ne\tf é";
+        let safe = "a\u{fffd}[31mb\u{fffd}c\u{fffd}d\u{fffd}e\u{fffd}f é";
+        assert_eq!(safe, pim_text_sanitize(text));
+    }
+
+    /// The text the user read becomes the first cause of the new one.
+    #[test]
+    fn wrap_pushes_the_text_down_the_sources_and_recodes() {
+        let mut err = PimError::new(PimErrorCode::Backend, "inner");
+        err.sources.push(String::from("cause"));
+        let err = err.wrap(PimErrorCode::MailboxNotFound, "outer");
+
+        assert_eq!("outer", err.text);
+        assert_eq!(vec!["inner", "cause"], err.sources);
+        assert_eq!("mailbox-not-found: outer", err.to_string());
+    }
+}

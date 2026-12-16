@@ -328,3 +328,141 @@ fn strip_blob(s: &str) -> Option<&str> {
     let rest = inner[end..].strip_prefix(']')?;
     Some(rest.trim_start_matches(' '))
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
+
+    use chrono::{DateTime, NaiveDate};
+
+    use crate::mail::{
+        envelope::{PimAddress, PimEnvelope},
+        flag::PimFlag,
+        search::*,
+    };
+
+    fn word(text: &str) -> PimSearchText {
+        let text = text.to_string();
+        PimSearchText {
+            text,
+            phrase: false,
+            prefix: false,
+        }
+    }
+
+    fn envelope(id: &str, date: Option<&str>, from: &str, subject: &str) -> PimEnvelope {
+        PimEnvelope {
+            id: id.to_string(),
+            date: date.map(|date| DateTime::parse_from_rfc3339(date).unwrap()),
+            from: vec![PimAddress {
+                name: None,
+                email: from.to_string(),
+            }],
+            subject: Some(subject.to_string()),
+            ..Default::default()
+        }
+    }
+
+    fn sorted(sort: Option<&PimSearchSort>) -> Vec<String> {
+        let mut envelopes = vec![
+            envelope("a", None, "zed@x", "Re: [list] beta"),
+            envelope("b", Some("2026-01-02T00:00:00Z"), "Bob@x", "alpha"),
+            envelope(
+                "c",
+                Some("2026-01-03T00:00:00+01:00"),
+                "amy@y",
+                "Fwd: Beta (fwd)",
+            ),
+            envelope("d", Some("2026-01-02T00:00:00Z"), "carl@x", "gamma"),
+        ];
+        pim_envelopes_sort(&mut envelopes, sort);
+        Vec::from_iter(envelopes.into_iter().map(|envelope| envelope.id))
+    }
+
+    #[test]
+    fn without_an_order_the_most_recent_come_first_undated_last() {
+        assert_eq!(vec!["c", "b", "d", "a"], sorted(None));
+    }
+
+    /// The local part of the first sender, ASCII case folded, ties kept.
+    #[test]
+    fn a_sort_by_sender_reads_the_folded_local_part() {
+        let mut sort = PimSearchSort {
+            key: PimSearchSortKey::From,
+            descending: false,
+        };
+        assert_eq!(vec!["c", "b", "d", "a"], sorted(Some(&sort)));
+        sort.descending = true;
+        assert_eq!(vec!["a", "d", "b", "c"], sorted(Some(&sort)));
+    }
+
+    #[test]
+    fn a_sort_by_subject_reads_the_base_subject() {
+        let sort = PimSearchSort {
+            key: PimSearchSortKey::Subject,
+            descending: false,
+        };
+        assert_eq!(vec!["b", "a", "c", "d"], sorted(Some(&sort)));
+    }
+
+    #[test]
+    fn a_sort_by_date_ascending_puts_the_undated_first() {
+        let sort = PimSearchSort {
+            key: PimSearchSortKey::Date,
+            descending: false,
+        };
+        assert_eq!(vec!["a", "b", "d", "c"], sorted(Some(&sort)));
+    }
+
+    /// RFC 5256 section 2.1.
+    #[test]
+    fn the_base_subject_cuts_leaders_blobs_and_trailers() {
+        assert_eq!("hello", base_subject("Re: hello"));
+        assert_eq!("hello", base_subject("RE: Fw: FWD:hello"));
+        assert_eq!("hello", base_subject("[PATCH] Re[2]: hello"));
+        assert_eq!("hello", base_subject("[fwd: Re: hello]"));
+        assert_eq!("hello", base_subject("hello (fwd) (FWD)"));
+        assert_eq!("a b", base_subject("  a \t  b  "));
+        assert_eq!("[only]", base_subject("[only]"));
+        assert_eq!("Reply", base_subject("Reply"));
+    }
+
+    #[test]
+    fn a_refusal_quotes_the_clause_as_the_query_language_writes_it() {
+        use PimSearchFilter as Q;
+
+        let day = NaiveDate::from_ymd_opt(2026, 11, 24).unwrap();
+        let prefix = PimSearchText {
+            prefix: true,
+            ..word("bo")
+        };
+        let phrase = PimSearchText {
+            phrase: true,
+            ..word("a \"b\" c")
+        };
+        let filter = Q::And(
+            Box::new(Q::Or(
+                Box::new(Q::From(prefix)),
+                Box::new(Q::Not(Box::new(Q::Subject(phrase)))),
+            )),
+            Box::new(Q::And(
+                Box::new(Q::AfterDate(day)),
+                Box::new(Q::BeforeDate(day)),
+            )),
+        );
+        let text = "((from:bo* or not subject:\"a  b  c\") (date:2026-11-25.. date:..2026-11-23))";
+        assert_eq!(text, filter.to_string());
+
+        let flags = Q::And(
+            Box::new(Q::Flag(PimFlag::from_raw("\\Seen"))),
+            Box::new(Q::Flag(PimFlag::from_raw("$Junk"))),
+        );
+        assert_eq!("(is:read tag:$Junk)", flags.to_string());
+        assert_eq!("body:\"a:b\"", Q::Body(word("a:b")).to_string());
+        assert_eq!("mid:\"x y\"", Q::MessageId("x y".into()).to_string());
+
+        let err = pim_search_unsupported(&Q::Attachment, "no key");
+        assert_eq!("search-unsupported", err.code.name());
+        assert_eq!("Cannot search `has:attachment`: no key", err.text);
+    }
+}

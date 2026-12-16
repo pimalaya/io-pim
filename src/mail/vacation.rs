@@ -70,3 +70,17 @@ pub struct PimVacationPatch {
 pub fn pim_vacation_date(date: DateTime<Utc>) -> String {
     date.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::{TimeZone, Utc};
+
+    use crate::mail::vacation::*;
+
+    #[test]
+    fn a_date_is_written_in_utc_to_the_second() {
+        let date = Utc.with_ymd_and_hms(2026, 12, 24, 10, 0, 0).unwrap();
+        let date = date + chrono::TimeDelta::milliseconds(500);
+        assert_eq!("2026-12-24T10:00:00Z", pim_vacation_date(date));
+    }
+}
