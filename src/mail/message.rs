@@ -1,9 +1,10 @@
 //! # Message
 //!
-//! The message capabilities: the submission of a message for delivery,
-//! [`PimSubmit`], its addition to a mailbox, [`PimMessageAdd`], the copy,
-//! move and deletion of messages, [`PimMessageCopy`], [`PimMessageMove`]
-//! and [`PimMessageDelete`], which a backend serves through
+//! The message capabilities: the reading of a message, [`PimMessageGet`],
+//! the submission of a message for delivery, [`PimSubmit`], its addition
+//! to a mailbox, [`PimMessageAdd`], the copy, move and deletion of
+//! messages, [`PimMessageCopy`], [`PimMessageMove`] and
+//! [`PimMessageDelete`], which a backend serves through
 //! [`PimMessageTrash`]; [`pim_file`] files the copy of a message once
 //! submitted.
 
@@ -18,6 +19,31 @@ use crate::{
     error::{PimError, PimErrorCode, Result},
     mail::flag::PimFlag,
 };
+
+/// The reading of the message `id` of a mailbox (a name, an id or a role,
+/// as the backend reads it), unsupported by default; with `seen`, the
+/// message is marked seen, as its flags then tell.
+#[allow(async_fn_in_trait)]
+pub trait PimMessageGet<V> {
+    /// Reads a message.
+    async fn message_get(
+        &mut self,
+        _io: Io<V>,
+        _mailbox: &str,
+        _id: &str,
+        _seen: bool,
+    ) -> Result<PimMessage> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message get"))
+    }
+}
+
+/// A message read: its RFC 5322 bytes and its flags.
+pub struct PimMessage {
+    /// The RFC 5322 bytes.
+    pub raw: Vec<u8>,
+    /// The flags, in the order of [`crate::mail::flag::pim_flags`].
+    pub flags: Vec<PimFlag>,
+}
 
 /// The submission of a message for delivery, unsupported by default, its
 /// envelope read off its header as the protocol needs it, its `Bcc:`
