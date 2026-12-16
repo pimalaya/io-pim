@@ -42,8 +42,8 @@ pub enum PimErrorCode {
     MailboxDuplicate = 14,
     /// No message answers to the id in the mailbox.
     MessageNotFound = 15,
-    /// A store or mailbox held by someone else, to try again later (a
-    /// local store's lock, IMAP's `INUSE` of RFC 5530).
+    /// A store held by someone else, such as a local store's lock, to try
+    /// again later.
     Busy = 16,
 }
 

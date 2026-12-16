@@ -108,7 +108,7 @@ pub struct PimMailbox {
 /// The special-use role of a mailbox.
 ///
 /// Refs: <https://datatracker.ietf.org/doc/html/rfc6154#section-2>
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PimMailboxRole {
     /// The inbox.
     Inbox,
@@ -130,6 +130,8 @@ pub enum PimMailboxRole {
     Subscribed,
     /// The trash.
     Trash,
+    /// A role no registry knows, as spelled.
+    Other(String),
 }
 
 impl PimMailboxRole {
@@ -140,15 +142,22 @@ impl PimMailboxRole {
         ROLES
             .iter()
             .find(|(_, name)| *name == raw)
-            .map(|(role, _)| *role)
+            .map(|(role, _)| role.clone())
     }
 
-    /// The lowercase wire spelling.
-    pub fn name(self) -> &'static str {
-        ROLES
-            .iter()
-            .find(|(role, _)| *role == self)
-            .map_or("", |r| r.1)
+    /// Reads a role as [`Self::known`] does, one no registry knows kept as
+    /// spelled.
+    pub fn parse(raw: &str) -> Self {
+        Self::known(raw).unwrap_or_else(|| Self::Other(raw.into()))
+    }
+
+    /// The lowercase wire spelling, a role no registry knows as spelled.
+    pub fn name(&self) -> &str {
+        let known = ROLES.iter().find(|(role, _)| role == self);
+        match self {
+            Self::Other(raw) => raw,
+            _ => known.map_or("", |r| r.1),
+        }
     }
 }
 
@@ -185,6 +194,7 @@ pub fn pim_mailbox_resolve<'a>(
         .iter()
         .filter(|(.., role)| known.is_some() && *role == known);
     let roled = Vec::from_iter(roled.map(|(id, ..)| *id));
+    let role = known.as_ref().map_or("", PimMailboxRole::name);
 
     let text = match (named.as_slice(), roled.as_slice()) {
         ([id], _) | ([], [id]) => return Ok(Some(String::from(*id))),
@@ -193,7 +203,6 @@ pub fn pim_mailbox_resolve<'a>(
             "Several mailboxes carry the `{role}` role ({}): pass the mailbox id, or set \
             `mailbox.alias.{role}` in your configuration",
             ids.join(", "),
-            role = known.map_or("", PimMailboxRole::name),
         ),
         (ids, _) => format!(
             "Several mailboxes are named `{mailbox}` ({}): pass the mailbox id",
@@ -209,7 +218,9 @@ pub fn pim_mailbox_role<'a>(
     role: PimMailboxRole,
     listed: impl IntoIterator<Item = (&'a str, Option<PimMailboxRole>)>,
 ) -> Result<Option<String>> {
-    let roled = listed.into_iter().filter(|(_, other)| *other == Some(role));
+    let roled = listed
+        .into_iter()
+        .filter(|(_, other)| other.as_ref() == Some(&role));
     let ids = Vec::from_iter(roled.map(|(id, _)| id));
     match ids.as_slice() {
         [] => Ok(None),

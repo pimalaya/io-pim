@@ -129,7 +129,7 @@ pub fn pim_envelope(raw: &[u8]) -> Option<PimEnvelope> {
     let subject = root
         .header
         .get("Subject")
-        .map(|field| pim_header_decode(field.value()));
+        .map(|field| String::from(pim_header_decode(field.value()).trim()));
 
     Some(PimEnvelope {
         message_id: ids(root.header::<MESSAGE_ID>()).into_iter().next(),
@@ -176,6 +176,7 @@ fn has_attachment(part: &MimeEntity, protocol: bool) -> bool {
         }
         None => match &part.body {
             MimeBodyNode::Message(_) => String::from("message/rfc822"),
+            MimeBodyNode::Unparsed(unparsed) if unparsed.digest => String::from("message/rfc822"),
             _ => String::from("text/plain"),
         },
     };
