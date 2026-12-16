@@ -3,7 +3,7 @@
 //! The one error of the contract, [`PimError`]: a stable code and the
 //! text the user reads, with its causes.
 
-use core::{error::Error, fmt, iter};
+use core::{error::Error, fmt, iter, mem};
 
 use alloc::{
     string::{String, ToString},
@@ -38,6 +38,8 @@ pub enum PimErrorCode {
     QuotaExceeded = 12,
     /// The server throttles the requests.
     RateLimited = 13,
+    /// A mailbox of that name exists already.
+    MailboxDuplicate = 14,
 }
 
 impl PimErrorCode {
@@ -56,6 +58,7 @@ impl PimErrorCode {
             Self::PermissionDenied => "permission-denied",
             Self::QuotaExceeded => "quota-exceeded",
             Self::RateLimited => "rate-limited",
+            Self::MailboxDuplicate => "mailbox-duplicate",
         }
     }
 }
@@ -93,6 +96,14 @@ impl PimError {
             text,
             sources,
         }
+    }
+
+    /// The error worded `text`, `err` then its causes as the sources.
+    pub fn wrapped(code: PimErrorCode, text: impl ToString, err: &dyn Error) -> Self {
+        let mut wrapped = Self::caused(code, err);
+        let text = mem::replace(&mut wrapped.text, text.to_string());
+        wrapped.sources.insert(0, text);
+        wrapped
     }
 }
 

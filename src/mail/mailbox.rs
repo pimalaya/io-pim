@@ -1,9 +1,10 @@
 //! # Mailbox
 //!
-//! The mailbox listing capability, [`PimMailboxList`], the mailbox it
-//! lists and its special-use role.
+//! The mailbox capabilities: the listing, [`PimMailboxList`], with the
+//! mailbox it lists and its special-use role, and the writes,
+//! [`PimMailboxCreate`], [`PimMailboxRename`] and [`PimMailboxDelete`].
 
-use alloc::{string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 
 use io_free::io::Io;
 
@@ -31,6 +32,49 @@ pub trait PimMailboxList<V> {
     /// Lists the mailboxes.
     async fn mailbox_list(&mut self, _io: Io<V>, _counts: bool) -> Result<PimMailboxes> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox list"))
+    }
+}
+
+/// The creation of `name`, one level of the hierarchy, at the top or under
+/// `parent` (a name, an id or a role, as the backend reads it),
+/// unsupported by default: its id, when the backend names it, and its
+/// full name.
+#[allow(async_fn_in_trait)]
+pub trait PimMailboxCreate<V> {
+    /// Creates a mailbox.
+    async fn mailbox_create(
+        &mut self,
+        _io: Io<V>,
+        _name: &str,
+        _parent: Option<&str>,
+    ) -> Result<(Option<String>, String)> {
+        Err(PimError::new(PimErrorCode::Unsupported, "mailbox create"))
+    }
+}
+
+/// The renaming of the last level of a mailbox to `name`, its parent kept,
+/// unsupported by default: its id once renamed, when the backend names
+/// it, and its full name.
+#[allow(async_fn_in_trait)]
+pub trait PimMailboxRename<V> {
+    /// Renames a mailbox.
+    async fn mailbox_rename(
+        &mut self,
+        _io: Io<V>,
+        _mailbox: &str,
+        _name: &str,
+    ) -> Result<(Option<String>, String)> {
+        Err(PimError::new(PimErrorCode::Unsupported, "mailbox rename"))
+    }
+}
+
+/// The deletion of a mailbox and the messages it holds, unsupported by
+/// default: the id of the mailbox deleted.
+#[allow(async_fn_in_trait)]
+pub trait PimMailboxDelete<V> {
+    /// Deletes a mailbox.
+    async fn mailbox_delete(&mut self, _io: Io<V>, _mailbox: &str) -> Result<String> {
+        Err(PimError::new(PimErrorCode::Unsupported, "mailbox delete"))
     }
 }
 
@@ -103,4 +147,18 @@ impl PimMailboxRole {
             .find(|(role, _)| *role == self)
             .map_or("", |r| r.1)
     }
+}
+
+/// Refuses a mailbox name holding `delimiter`, the hierarchy separator of
+/// the backend, the name being one level of the hierarchy.
+pub fn pim_mailbox_level(name: &str, delimiter: char) -> Result<()> {
+    if !name.contains(delimiter) {
+        return Ok(());
+    }
+
+    let text = format!(
+        "Mailbox name `{name}` must not hold `{delimiter}`, the hierarchy delimiter: it names \
+        one level of the hierarchy"
+    );
+    Err(PimError::new(PimErrorCode::Backend, text))
 }

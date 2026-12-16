@@ -12,11 +12,13 @@
 //! running it, its method taking the io-free [`Io`](io_free::io::Io)
 //! token and refusing with [`error::PimErrorCode::Unsupported`] by
 //! default: [`mail::mailbox::PimMailboxList`],
-//! [`mail::envelope::PimEnvelopeList`], [`mail::message::PimSubmit`] and
-//! [`mail::message::PimMessageAdd`]. A protocol library implements the
-//! ones it serves on a backend of its own, a plain value holding its
-//! configuration and its session, bounding its impl by the requests it
-//! asks; an application dispatches by hand over its enum of backends.
+//! [`mail::mailbox::PimMailboxCreate`], [`mail::mailbox::PimMailboxRename`],
+//! [`mail::mailbox::PimMailboxDelete`], [`mail::envelope::PimEnvelopeList`],
+//! [`mail::message::PimSubmit`] and [`mail::message::PimMessageAdd`]. A
+//! protocol library implements the ones it serves on a backend of its
+//! own, a plain value holding its configuration and its session, bounding
+//! its impl by the requests it asks; an application dispatches by hand
+//! over its enum of backends.
 //!
 //! ## Results
 //!
