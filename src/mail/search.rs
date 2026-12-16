@@ -2,17 +2,17 @@
 //!
 //! The envelope search capability, [`PimEnvelopeSearch`], the search it
 //! reads, [`PimSearch`]: a filter, [`PimSearchFilter`], an order,
-//! [`PimSearchSort`], and how a binding holding raw messages tells a hit;
-//! the refusal of a clause a backend cannot search,
-//! [`pim_search_unsupported`], and the order a binding sorting envelopes
-//! itself keeps, [`pim_envelopes_sort`].
+//! [`PimSearchSort`]; the request a binding holding raw messages asks the
+//! host to tell a hit, [`PimSearchMatch`]; the refusal of a clause a
+//! backend cannot search, [`pim_search_unsupported`], and the order a
+//! binding sorting envelopes itself keeps, [`pim_envelopes_sort`].
 
 use core::{cmp::Reverse, fmt};
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
-use io_free::io::Io;
+use io_free::{io::Io, slot::Route, vocab::Request};
 
 use crate::{
     error::{PimError, PimErrorCode, Result},
@@ -44,27 +44,36 @@ pub trait PimEnvelopeSearch<V> {
 }
 
 /// A search: the filter a server search translates, every message
-/// without one; the order, the backend's own without one; and, for a
-/// backend reading raw messages, the evaluation of the query the
-/// application parsed, every message a hit without one.
+/// without one; the order, the backend's own without one. A backend
+/// reading raw messages asks the host instead, through
+/// [`PimSearchMatch`].
 pub struct PimSearch<'a> {
     /// The filter.
     pub filter: Option<&'a PimSearchFilter>,
     /// The order.
     pub sort: Option<&'a PimSearchSort>,
-    /// Whether a raw message with its flags is a hit.
-    pub matcher: Option<PimSearchMatcher<'a>>,
 }
 
-/// The evaluation of a query over a raw message and its flags.
-pub type PimSearchMatcher<'a> = &'a dyn Fn(&[u8], &[PimFlag]) -> bool;
+/// Whether a raw message with its flags is a hit of the search, asked of
+/// the host evaluating the query the application parsed.
+pub enum PimSearchMatch {}
 
-impl PimSearch<'_> {
-    /// Whether a raw message with its flags is a hit, as the matcher
-    /// tells.
-    pub fn matches(&self, raw: &[u8], flags: &[PimFlag]) -> bool {
-        self.matcher.is_none_or(|matcher| matcher(raw, flags))
-    }
+/// A message [`PimSearchMatch`] asks about.
+pub struct PimSearchMatchParams {
+    /// The raw message.
+    pub raw: Vec<u8>,
+    /// Its flags.
+    pub flags: Vec<PimFlag>,
+}
+
+impl Request for PimSearchMatch {
+    type Params = PimSearchMatchParams;
+    type Output<'a> = bool;
+}
+
+/// The request is served alone, its own slot.
+impl Route for PimSearchMatch {
+    type Slot = Self;
 }
 
 /// The conditions a mail server searches, joined by three operators. A

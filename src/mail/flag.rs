@@ -113,6 +113,7 @@ const FLAGS: [(PimFlagIana, &str, &str); 11] = [
 ];
 
 /// A flag as the backend spells it, and the IANA keyword it stands for.
+#[derive(Clone)]
 pub struct PimFlag {
     /// The spelling.
     pub raw: String,
