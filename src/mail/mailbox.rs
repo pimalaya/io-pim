@@ -2,7 +2,10 @@
 //!
 //! The mailbox capabilities: the listing, [`PimMailboxList`], with the
 //! mailbox it lists and its special-use role, and the writes,
-//! [`PimMailboxCreate`], [`PimMailboxRename`] and [`PimMailboxDelete`].
+//! [`PimMailboxCreate`], [`PimMailboxRename`] and [`PimMailboxDelete`];
+//! and the rules every binding resolves, names and refuses a mailbox by.
+
+use core::error::Error;
 
 use alloc::{format, string::String, vec::Vec};
 
@@ -161,4 +164,59 @@ pub fn pim_mailbox_level(name: &str, delimiter: char) -> Result<()> {
         one level of the hierarchy"
     );
     Err(PimError::new(PimErrorCode::Backend, text))
+}
+
+/// The id of the mailbox `mailbox` names among `listed`, each an id, a
+/// name and a role: by id, else by name, else by role; `None` when none
+/// does, refused when several carry the name or the role.
+pub fn pim_mailbox_resolve<'a>(
+    mailbox: &str,
+    listed: impl IntoIterator<Item = (&'a str, Option<&'a str>, Option<PimMailboxRole>)>,
+) -> Result<Option<String>> {
+    let listed = Vec::from_iter(listed);
+    if listed.iter().any(|(id, ..)| *id == mailbox) {
+        return Ok(Some(String::from(mailbox)));
+    }
+
+    let known = PimMailboxRole::known(mailbox);
+    let named = listed.iter().filter(|(_, name, _)| *name == Some(mailbox));
+    let named = Vec::from_iter(named.map(|(id, ..)| *id));
+    let roled = listed
+        .iter()
+        .filter(|(.., role)| known.is_some() && *role == known);
+    let roled = Vec::from_iter(roled.map(|(id, ..)| *id));
+
+    let text = match (named.as_slice(), roled.as_slice()) {
+        ([id], _) | ([], [id]) => return Ok(Some(String::from(*id))),
+        ([], []) => return Ok(None),
+        ([], ids) => format!(
+            "Several mailboxes carry the `{role}` role ({}): pass the mailbox id, or set \
+            `mailbox.alias.{role}` in your configuration",
+            ids.join(", "),
+            role = known.map_or("", PimMailboxRole::name),
+        ),
+        (ids, _) => format!(
+            "Several mailboxes are named `{mailbox}` ({}): pass the mailbox id",
+            ids.join(", ")
+        ),
+    };
+    Err(PimError::new(PimErrorCode::Backend, text))
+}
+
+/// The refusal to create `name`, a mailbox of that name existing already,
+/// with the error of the backend saying so, if any, as its sources.
+pub fn pim_mailbox_duplicate(name: &str, err: Option<&dyn Error>) -> PimError {
+    let code = PimErrorCode::MailboxDuplicate;
+    let text = format!("Cannot create mailbox `{name}`: it exists already");
+    match err {
+        Some(err) => PimError::wrapped(code, text, err),
+        None => PimError::new(code, text),
+    }
+}
+
+/// The refusal to delete `name`, a `kind`, while it holds `children`.
+pub fn pim_mailbox_holds(kind: &str, name: &str, children: &[String]) -> PimError {
+    let children = children.join("`, `");
+    let text = format!("Cannot delete {kind} `{name}`: it holds `{children}`; delete them first");
+    PimError::new(PimErrorCode::Backend, text)
 }

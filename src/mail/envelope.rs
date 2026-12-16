@@ -1,8 +1,10 @@
 //! # Envelope
 //!
 //! The envelope listing capability, [`PimEnvelopeList`], the message
-//! summary it lists, and [`pim_envelope`], how a binding holding raw
-//! messages reads one.
+//! summary it lists, and how a binding holding raw messages reads one,
+//! [`pim_envelope`], and pages them, [`pim_envelopes_page`].
+
+use core::cmp::Reverse;
 
 use alloc::{string::String, vec::Vec};
 
@@ -140,6 +142,26 @@ pub fn pim_envelope(raw: &[u8]) -> Option<PimEnvelope> {
         has_attachment: Some(has_attachment(root, false)),
         ..Default::default()
     })
+}
+
+/// Page `page`, from 1, of `size` of `envelopes` sorted by date, most
+/// recent first (undated last, ties in their order), every one without a
+/// size; and whether a page follows.
+pub fn pim_envelopes_page(
+    mut envelopes: Vec<PimEnvelope>,
+    page: u32,
+    size: Option<u32>,
+) -> (Vec<PimEnvelope>, bool) {
+    envelopes.sort_by_key(|envelope| Reverse(envelope.date));
+    let Some(size) = size else {
+        return (envelopes, false);
+    };
+
+    let page = page.max(1);
+    let more = u64::from(page) * u64::from(size) < envelopes.len() as u64;
+    let skip = (page - 1) as usize * size as usize;
+    let kept = envelopes.into_iter().skip(skip).take(size as usize);
+    (kept.collect(), more)
 }
 
 /// Whether a part, or a leaf under it, marks its message as holding an

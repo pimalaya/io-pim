@@ -100,10 +100,15 @@ impl PimError {
 
     /// The error worded `text`, `err` then its causes as the sources.
     pub fn wrapped(code: PimErrorCode, text: impl ToString, err: &dyn Error) -> Self {
-        let mut wrapped = Self::caused(code, err);
-        let text = mem::replace(&mut wrapped.text, text.to_string());
-        wrapped.sources.insert(0, text);
-        wrapped
+        Self::caused(code, err).wrap(code, text)
+    }
+
+    /// The error worded `text`, this one then its causes as the sources.
+    pub fn wrap(mut self, code: PimErrorCode, text: impl ToString) -> Self {
+        let cause = mem::replace(&mut self.text, text.to_string());
+        self.sources.insert(0, cause);
+        self.code = code;
+        self
     }
 }
 
