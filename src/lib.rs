@@ -14,7 +14,7 @@
 //! default: [`mail::mailbox::PimMailboxList`],
 //! [`mail::mailbox::PimMailboxCreate`], [`mail::mailbox::PimMailboxRename`],
 //! [`mail::mailbox::PimMailboxDelete`], [`mail::envelope::PimEnvelopeList`],
-//! [`mail::message::PimMessageGet`], [`mail::message::PimSubmit`],
+//! [`mail::search::PimEnvelopeSearch`], [`mail::message::PimMessageGet`], [`mail::message::PimSubmit`],
 //! [`mail::message::PimMessageAdd`],
 //! [`mail::message::PimMessageCopy`], [`mail::message::PimMessageMove`],
 //! [`mail::message::PimMessageDelete`],

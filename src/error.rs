@@ -45,6 +45,8 @@ pub enum PimErrorCode {
     /// A store held by someone else, such as a local store's lock, to try
     /// again later.
     Busy = 16,
+    /// The backend cannot search a clause of the query.
+    SearchUnsupported = 17,
 }
 
 impl PimErrorCode {
@@ -66,6 +68,7 @@ impl PimErrorCode {
             Self::MailboxDuplicate => "mailbox-duplicate",
             Self::MessageNotFound => "message-not-found",
             Self::Busy => "busy",
+            Self::SearchUnsupported => "search-unsupported",
         }
     }
 }

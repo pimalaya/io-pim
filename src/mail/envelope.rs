@@ -4,8 +4,6 @@
 //! summary it lists, and how a binding holding raw messages reads one,
 //! [`pim_envelope`], and pages them, [`pim_envelopes_page`].
 
-use core::cmp::Reverse;
-
 use alloc::{string::String, vec::Vec};
 
 use chrono::{DateTime, FixedOffset, TimeZone};
@@ -48,6 +46,7 @@ pub trait PimEnvelopeList<V> {
 /// A page of envelopes, whether a page follows, how many messages the
 /// mailbox holds when the backend counts them, and the error of each
 /// message that could not be read, by id when known.
+#[derive(Default)]
 pub struct PimEnvelopes {
     /// The envelopes of the page.
     pub envelopes: Vec<PimEnvelope>,
@@ -144,15 +143,13 @@ pub fn pim_envelope(raw: &[u8]) -> Option<PimEnvelope> {
     })
 }
 
-/// Page `page`, from 1, of `size` of `envelopes` sorted by date, most
-/// recent first (undated last, ties in their order), every one without a
-/// size; and whether a page follows.
+/// Page `page`, from 1, of `size` of `envelopes` in their order, every
+/// one without a size; and whether a page follows.
 pub fn pim_envelopes_page(
-    mut envelopes: Vec<PimEnvelope>,
+    envelopes: Vec<PimEnvelope>,
     page: u32,
     size: Option<u32>,
 ) -> (Vec<PimEnvelope>, bool) {
-    envelopes.sort_by_key(|envelope| Reverse(envelope.date));
     let Some(size) = size else {
         return (envelopes, false);
     };
