@@ -5,8 +5,7 @@
 //! to a mailbox, [`PimMessageAdd`], the copy, move and deletion of
 //! messages, [`PimMessageCopy`], [`PimMessageMove`] and
 //! [`PimMessageDelete`], which a backend serves through
-//! [`PimMessageTrash`]; [`pim_file`] files the copy of a message once
-//! submitted.
+//! [`PimMessageTrash`].
 
 use alloc::{
     string::{String, ToString},
@@ -228,33 +227,4 @@ pub fn pim_message_missing(id: &str) -> (Option<String>, PimError) {
     let text = "Message not found in the mailbox";
     let err = PimError::new(PimErrorCode::MessageNotFound, text);
     (Some(id.to_string()), err)
-}
-
-/// What became of a message sent and the copy asked of it.
-pub enum PimSent {
-    /// Sent, no copy asked.
-    Sent,
-    /// Sent, its copy filed under the id the backend named, if any.
-    Filed(Option<String>),
-    /// Sent, but filing its copy failed: never to be sent again.
-    Unfiled(PimError),
-}
-
-/// Adds the copy of a message once submitted, with `flags`, to the
-/// mailbox of `copy`; a failure never fails the send. Apart from the
-/// submission, so that one backend may both submit and file.
-pub async fn pim_file<V, S: PimMessageAdd<V>>(
-    io: Io<V>,
-    copy: Option<(&mut S, &str)>,
-    message: &[u8],
-    flags: &[PimFlag],
-) -> PimSent {
-    let Some((storage, mailbox)) = copy else {
-        return PimSent::Sent;
-    };
-
-    match storage.message_add(io, mailbox, message, flags).await {
-        Ok(id) => PimSent::Filed(id),
-        Err(err) => PimSent::Unfiled(err),
-    }
 }
