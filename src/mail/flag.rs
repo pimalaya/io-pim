@@ -1,9 +1,101 @@
 //! # Flag
 //!
 //! A message flag as the backend spells it, the IANA keyword it stands
-//! for, and the order the contract keeps flags in.
+//! for, and the order the contract keeps flags in; the flag writes,
+//! [`PimFlagAdd`], [`PimFlagRemove`] and [`PimFlagSet`], which a backend
+//! writing them alike serves at once through [`PimFlagWrite`].
 
 use alloc::{string::String, vec::Vec};
+
+use io_free::io::Io;
+
+use crate::error::{PimError, PimErrorCode, Result};
+
+/// A flag write capability, unsupported by default, served by
+/// [`PimFlagWrite`] on a backend writing the three alike.
+macro_rules! flag_write {
+    ($(#[$doc:meta])* $trait:ident::$method:ident($op:ident, $name:literal)) => {
+        $(#[$doc])*
+        #[allow(async_fn_in_trait)]
+        pub trait $trait<V> {
+            /// Writes flags.
+            async fn $method(
+                &mut self,
+                _io: Io<V>,
+                _mailbox: &str,
+                _ids: &[&str],
+                _flags: &[PimFlag],
+            ) -> Result<PimFlagged> {
+                Err(PimError::new(PimErrorCode::Unsupported, $name))
+            }
+        }
+
+        impl<V, T: PimFlagWrite<V>> $trait<V> for T {
+            async fn $method(
+                &mut self,
+                io: Io<V>,
+                mailbox: &str,
+                ids: &[&str],
+                flags: &[PimFlag],
+            ) -> Result<PimFlagged> {
+                self.flag_write(io, mailbox, ids, flags, PimFlagOp::$op).await
+            }
+        }
+    };
+}
+
+flag_write! {
+    /// The addition of `flags` to the messages of a mailbox (a name, an id
+    /// or a role, as the backend reads it), unsupported by default.
+    PimFlagAdd::flag_add(Add, "flag add")
+}
+
+flag_write! {
+    /// The removal of `flags` from the messages of a mailbox, unsupported
+    /// by default.
+    PimFlagRemove::flag_remove(Remove, "flag remove")
+}
+
+flag_write! {
+    /// The replacement of the flags of the messages of a mailbox by
+    /// `flags`, unsupported by default.
+    PimFlagSet::flag_set(Set, "flag set")
+}
+
+/// The three flag writes of a backend writing them alike, each of
+/// [`PimFlagAdd`], [`PimFlagRemove`] and [`PimFlagSet`] served by it.
+#[allow(async_fn_in_trait)]
+pub trait PimFlagWrite<V> {
+    /// Adds, removes or sets flags, as `op` says.
+    async fn flag_write(
+        &mut self,
+        io: Io<V>,
+        mailbox: &str,
+        ids: &[&str],
+        flags: &[PimFlag],
+        op: PimFlagOp,
+    ) -> Result<PimFlagged>;
+}
+
+/// What a flag write does to the flags a message holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PimFlagOp {
+    /// Adds to them.
+    Add,
+    /// Removes from them.
+    Remove,
+    /// Replaces them.
+    Set,
+}
+
+/// A flag write: how many messages it reached, and the error of each one
+/// it did not, by id (`None` when the backend could not name it).
+pub struct PimFlagged {
+    /// The number of messages reached.
+    pub count: usize,
+    /// The error of each message not reached.
+    pub errors: Vec<(Option<String>, PimError)>,
+}
 
 /// Each keyword in its order, its canonical spelling and its name.
 const FLAGS: [(PimFlagIana, &str, &str); 11] = [

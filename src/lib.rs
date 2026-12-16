@@ -14,11 +14,12 @@
 //! default: [`mail::mailbox::PimMailboxList`],
 //! [`mail::mailbox::PimMailboxCreate`], [`mail::mailbox::PimMailboxRename`],
 //! [`mail::mailbox::PimMailboxDelete`], [`mail::envelope::PimEnvelopeList`],
-//! [`mail::message::PimSubmit`] and [`mail::message::PimMessageAdd`]. A
-//! protocol library implements the ones it serves on a backend of its
-//! own, a plain value holding its configuration and its session, bounding
-//! its impl by the requests it asks; an application dispatches by hand
-//! over its enum of backends.
+//! [`mail::message::PimSubmit`], [`mail::message::PimMessageAdd`],
+//! [`mail::flag::PimFlagAdd`], [`mail::flag::PimFlagRemove`] and
+//! [`mail::flag::PimFlagSet`]. A protocol library implements the ones it
+//! serves on a backend of its own, a plain value holding its
+//! configuration and its session, bounding its impl by the requests it
+//! asks; an application dispatches by hand over its enum of backends.
 //!
 //! ## Results
 //!

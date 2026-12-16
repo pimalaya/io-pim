@@ -4,7 +4,7 @@
 //! [`PimSubmit`], and its addition to a mailbox, [`PimMessageAdd`];
 //! [`pim_file`] files the copy of a message once submitted.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 
 use io_free::io::Io;
 
@@ -39,6 +39,13 @@ pub trait PimMessageAdd<V> {
     ) -> Result<Option<String>> {
         Err(PimError::new(PimErrorCode::Unsupported, "message add"))
     }
+}
+
+/// The item error of the message `id` the mailbox does not hold.
+pub fn pim_message_missing(id: &str) -> (Option<String>, PimError) {
+    let text = "Message not found in the mailbox";
+    let err = PimError::new(PimErrorCode::MessageNotFound, text);
+    (Some(id.to_string()), err)
 }
 
 /// What became of a message sent and the copy asked of it.

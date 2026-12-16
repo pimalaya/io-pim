@@ -3,8 +3,8 @@
 //! The mail capabilities and what they exchange: [`mailbox`] lists,
 //! creates, renames and deletes the mailboxes, [`envelope`] lists the
 //! message summaries, [`message`] submits a message and adds one to a
-//! mailbox. [`flag`], [`header`] and [`part`] hold the rules every binding
-//! reads a message by.
+//! mailbox, [`flag`] writes the flags of messages. [`flag`], [`header`]
+//! and [`part`] hold the rules every binding reads a message by.
 
 pub mod envelope;
 pub mod flag;

@@ -40,6 +40,8 @@ pub enum PimErrorCode {
     RateLimited = 13,
     /// A mailbox of that name exists already.
     MailboxDuplicate = 14,
+    /// No message answers to the id in the mailbox.
+    MessageNotFound = 15,
 }
 
 impl PimErrorCode {
@@ -59,6 +61,7 @@ impl PimErrorCode {
             Self::QuotaExceeded => "quota-exceeded",
             Self::RateLimited => "rate-limited",
             Self::MailboxDuplicate => "mailbox-duplicate",
+            Self::MessageNotFound => "message-not-found",
         }
     }
 }
@@ -122,3 +125,14 @@ impl Error for PimError {}
 
 /// The result of every capability.
 pub type Result<T> = core::result::Result<T, PimError>;
+
+/// Text a server gave, its control and bidi characters replaced by U+FFFD,
+/// safe to print on a terminal.
+pub fn pim_text_sanitize(text: &str) -> String {
+    let bidi = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let safe = text.chars().map(|c| match c.is_control() || bidi(c) {
+        true => char::REPLACEMENT_CHARACTER,
+        false => c,
+    });
+    safe.collect()
+}
