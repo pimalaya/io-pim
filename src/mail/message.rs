@@ -1,10 +1,16 @@
 //! # Message
 //!
 //! The message capabilities: the submission of a message for delivery,
-//! [`PimSubmit`], and its addition to a mailbox, [`PimMessageAdd`];
-//! [`pim_file`] files the copy of a message once submitted.
+//! [`PimSubmit`], its addition to a mailbox, [`PimMessageAdd`], the copy,
+//! move and deletion of messages, [`PimMessageCopy`], [`PimMessageMove`]
+//! and [`PimMessageDelete`], which a backend serves through
+//! [`PimMessageTrash`]; [`pim_file`] files the copy of a message once
+//! submitted.
 
-use alloc::string::{String, ToString};
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
 
 use io_free::io::Io;
 
@@ -39,6 +45,156 @@ pub trait PimMessageAdd<V> {
     ) -> Result<Option<String>> {
         Err(PimError::new(PimErrorCode::Unsupported, "message add"))
     }
+}
+
+/// The copy of the messages of `ids` from the mailbox `from` to the mailbox
+/// `to` (each a name, an id or a role, as the backend reads it),
+/// unsupported by default.
+#[allow(async_fn_in_trait)]
+pub trait PimMessageCopy<V> {
+    /// Copies messages.
+    async fn message_copy(
+        &mut self,
+        _io: Io<V>,
+        _from: &str,
+        _to: &str,
+        _ids: &[&str],
+    ) -> Result<PimMessagesDone> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message copy"))
+    }
+}
+
+/// The move of the messages of `ids` from the mailbox `from` to the mailbox
+/// `to`, unsupported by default.
+#[allow(async_fn_in_trait)]
+pub trait PimMessageMove<V> {
+    /// Moves messages.
+    async fn message_move(
+        &mut self,
+        _io: Io<V>,
+        _from: &str,
+        _to: &str,
+        _ids: &[&str],
+    ) -> Result<PimMessagesDone> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message move"))
+    }
+}
+
+/// The deletion of the messages of `ids` from a mailbox, trash first: moved
+/// to `trash`, else to the mailbox the backend marks as the trash, or
+/// removed when already there; unsupported by default. `None` when no
+/// trash is given nor marked.
+#[allow(async_fn_in_trait)]
+pub trait PimMessageDelete<V> {
+    /// Deletes messages.
+    async fn message_delete(
+        &mut self,
+        _io: Io<V>,
+        _mailbox: &str,
+        _ids: &[&str],
+        _trash: Option<&str>,
+    ) -> Result<Option<PimMessagesDeleted>> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    }
+}
+
+/// What a backend deleting messages trash first serves
+/// [`PimMessageDelete`] by, beside its [`PimMessageMove`].
+#[allow(async_fn_in_trait)]
+pub trait PimMessageTrash<V>: PimMessageMove<V> {
+    /// The id of the mailbox marked as the trash, `None` without one.
+    async fn mailbox_trash(&mut self, io: Io<V>) -> Result<Option<String>>;
+
+    /// The id of the mailbox a name, an id or a role stands for.
+    async fn mailbox_resolve(&mut self, io: Io<V>, mailbox: &str) -> Result<String>;
+
+    /// Removes the messages of `ids` from the mailbox of id `mailbox`.
+    async fn message_expunge(
+        &mut self,
+        io: Io<V>,
+        mailbox: &str,
+        ids: &[&str],
+    ) -> Result<PimMessagesDeleted>;
+}
+
+impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
+    async fn message_delete(
+        &mut self,
+        io: Io<V>,
+        mailbox: &str,
+        ids: &[&str],
+        trash: Option<&str>,
+    ) -> Result<Option<PimMessagesDeleted>> {
+        let trash = match trash {
+            Some(trash) => trash.to_string(),
+            None => match self.mailbox_trash(io).await? {
+                Some(trash) => trash,
+                None => return Ok(None),
+            },
+        };
+
+        let mailbox = self.mailbox_resolve(io, mailbox).await?;
+        let trash = self.mailbox_resolve(io, &trash).await?;
+        if mailbox == trash {
+            return self.message_expunge(io, &mailbox, ids).await.map(Some);
+        }
+
+        let moved = self.message_move(io, &mailbox, &trash, ids).await?;
+        Ok(Some(PimMessagesDeleted {
+            deletion: PimDeletion::Trashed,
+            count: moved.count,
+            errors: moved.errors,
+        }))
+    }
+}
+
+/// A write on messages: how many it reached, and the error of each one it
+/// did not, by id (`None` when the backend could not name it).
+pub struct PimMessagesDone {
+    /// The number of messages reached.
+    pub count: usize,
+    /// The error of each message not reached.
+    pub errors: Vec<(Option<String>, PimError)>,
+}
+
+/// A deletion: what became of the messages, how many it reached, and the
+/// error of each one it did not.
+pub struct PimMessagesDeleted {
+    /// What became of the messages.
+    pub deletion: PimDeletion,
+    /// The number of messages reached.
+    pub count: usize,
+    /// The error of each message not reached.
+    pub errors: Vec<(Option<String>, PimError)>,
+}
+
+/// What a deletion did to the messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PimDeletion {
+    /// Moved to the trash.
+    Trashed,
+    /// Removed from the trash for good.
+    Removed,
+    /// Flagged `\Deleted` in the trash, an expunge still owing.
+    Flagged,
+}
+
+/// The write on the messages of `ids` reaching those `found` tells, each
+/// other one an item error of [`pim_message_missing`].
+pub fn pim_messages_found(ids: &[&str], found: impl Fn(&str) -> bool) -> PimMessagesDone {
+    let mut done = PimMessagesDone {
+        count: 0,
+        errors: Vec::new(),
+    };
+
+    for id in ids {
+        match found(id) {
+            true => done.count += 1,
+            false => done.errors.push(pim_message_missing(id)),
+        }
+    }
+
+    done
 }
 
 /// The item error of the message `id` the mailbox does not hold.

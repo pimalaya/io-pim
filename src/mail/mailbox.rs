@@ -203,6 +203,29 @@ pub fn pim_mailbox_resolve<'a>(
     Err(PimError::new(PimErrorCode::Backend, text))
 }
 
+/// The id of the one mailbox carrying `role` among `listed`, each an id
+/// and a role: `None` when none does, refused when several do.
+pub fn pim_mailbox_role<'a>(
+    role: PimMailboxRole,
+    listed: impl IntoIterator<Item = (&'a str, Option<PimMailboxRole>)>,
+) -> Result<Option<String>> {
+    let roled = listed.into_iter().filter(|(_, other)| *other == Some(role));
+    let ids = Vec::from_iter(roled.map(|(id, _)| id));
+    match ids.as_slice() {
+        [] => Ok(None),
+        [id] => Ok(Some(String::from(*id))),
+        ids => {
+            let text = format!(
+                "Several mailboxes carry the `{role}` role ({}): pass the mailbox id, or set \
+                `mailbox.alias.{role}` in your configuration",
+                ids.join(", "),
+                role = role.name(),
+            );
+            Err(PimError::new(PimErrorCode::Backend, text))
+        }
+    }
+}
+
 /// The refusal to create `name`, a mailbox of that name existing already,
 /// with the error of the backend saying so, if any, as its sources.
 pub fn pim_mailbox_duplicate(name: &str, err: Option<&dyn Error>) -> PimError {

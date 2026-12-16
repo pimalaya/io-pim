@@ -15,6 +15,8 @@
 //! [`mail::mailbox::PimMailboxCreate`], [`mail::mailbox::PimMailboxRename`],
 //! [`mail::mailbox::PimMailboxDelete`], [`mail::envelope::PimEnvelopeList`],
 //! [`mail::message::PimSubmit`], [`mail::message::PimMessageAdd`],
+//! [`mail::message::PimMessageCopy`], [`mail::message::PimMessageMove`],
+//! [`mail::message::PimMessageDelete`],
 //! [`mail::flag::PimFlagAdd`], [`mail::flag::PimFlagRemove`] and
 //! [`mail::flag::PimFlagSet`]. A protocol library implements the ones it
 //! serves on a backend of its own, a plain value holding its
