@@ -18,8 +18,9 @@
 //! [`mail::message::PimMessageAdd`],
 //! [`mail::message::PimMessageCopy`], [`mail::message::PimMessageMove`],
 //! [`mail::message::PimMessageDelete`],
-//! [`mail::flag::PimFlagAdd`], [`mail::flag::PimFlagRemove`] and
-//! [`mail::flag::PimFlagSet`]. A protocol library implements the ones it
+//! [`mail::flag::PimFlagAdd`], [`mail::flag::PimFlagRemove`],
+//! [`mail::flag::PimFlagSet`], [`mail::vacation::PimVacationGet`] and
+//! [`mail::vacation::PimVacationSet`]. A protocol library implements the ones it
 //! serves on a backend of its own, a plain value holding its
 //! configuration and its session, bounding its impl by the requests it
 //! asks; an application dispatches by hand over its enum of backends.

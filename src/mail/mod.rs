@@ -4,8 +4,9 @@
 //! creates, renames and deletes the mailboxes, [`envelope`] lists the
 //! message summaries, [`search`] searches them, [`message`] reads and
 //! submits a message, adds one to a mailbox, copies, moves and deletes
-//! messages, [`flag`] writes the flags of messages. [`flag`], [`header`]
-//! and [`part`] hold the rules every binding reads a message by.
+//! messages, [`flag`] writes the flags of messages, [`vacation`] reads and
+//! changes the auto-reply. [`flag`], [`header`] and [`part`] hold the
+//! rules every binding reads a message by.
 
 pub mod envelope;
 pub mod flag;
@@ -14,3 +15,4 @@ pub mod mailbox;
 pub mod message;
 pub mod part;
 pub mod search;
+pub mod vacation;

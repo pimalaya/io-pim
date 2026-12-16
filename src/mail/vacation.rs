@@ -1,0 +1,72 @@
+//! # Vacation
+//!
+//! The auto-reply capabilities: its reading, [`PimVacationGet`], and its
+//! change, [`PimVacationSet`], on the account rather than on a mailbox;
+//! [`pim_vacation_date`] writes a date as [`PimVacation`] carries it.
+
+use alloc::string::String;
+
+use chrono::{DateTime, SecondsFormat, Utc};
+use io_free::io::Io;
+
+use crate::error::{PimError, PimErrorCode, Result};
+
+/// The reading of the auto-reply, unsupported by default.
+#[allow(async_fn_in_trait)]
+pub trait PimVacationGet<V> {
+    /// Reads the auto-reply.
+    async fn vacation_get(&mut self, _io: Io<V>) -> Result<PimVacation> {
+        Err(PimError::new(PimErrorCode::Unsupported, "vacation get"))
+    }
+}
+
+/// The change of what `patch` names of the auto-reply, unsupported by
+/// default: the auto-reply as it then stands.
+#[allow(async_fn_in_trait)]
+pub trait PimVacationSet<V> {
+    /// Changes the auto-reply.
+    async fn vacation_set(&mut self, _io: Io<V>, _patch: PimVacationPatch) -> Result<PimVacation> {
+        Err(PimError::new(PimErrorCode::Unsupported, "vacation set"))
+    }
+}
+
+/// The auto-reply of an account, off with nothing set by default.
+#[derive(Default)]
+pub struct PimVacation {
+    /// Whether it answers.
+    pub enabled: bool,
+    /// When it starts answering, as [`pim_vacation_date`] writes it, or as
+    /// the backend wrote it when it does not read as a date.
+    pub start: Option<String>,
+    /// When it stops answering, written as the start.
+    pub end: Option<String>,
+    /// The subject of the reply.
+    pub subject: Option<String>,
+    /// The plain text body of the reply.
+    pub text: Option<String>,
+    /// The HTML body of the reply.
+    pub html: Option<String>,
+}
+
+/// What a change of the auto-reply names: a field `None` is kept,
+/// `Some(None)` cleared.
+#[derive(Default)]
+pub struct PimVacationPatch {
+    /// Whether it answers.
+    pub enabled: Option<bool>,
+    /// When it starts answering.
+    pub start: Option<Option<DateTime<Utc>>>,
+    /// When it stops answering.
+    pub end: Option<Option<DateTime<Utc>>>,
+    /// The subject of the reply.
+    pub subject: Option<Option<String>>,
+    /// The plain text body of the reply.
+    pub text: Option<Option<String>>,
+    /// The HTML body of the reply.
+    pub html: Option<Option<String>>,
+}
+
+/// A date of the auto-reply, RFC 3339 in UTC to the second.
+pub fn pim_vacation_date(date: DateTime<Utc>) -> String {
+    date.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
