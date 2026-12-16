@@ -1,131 +1,71 @@
-//! # Secrets
+//! # Secret
 //!
-//! A credential resolved by the backend using it, when it opens a
-//! session, through a source yielding only I/O requests: [`raw`] holds
-//! the secret, [`command`] runs a program printing it, and [`memo`]
-//! runs that program once for every backend naming it.
-//!
-//! An application declares the sources it supports as one enum with
-//! [`pim_secret!`](crate::pim_secret); a backend is generic over it.
+//! A password or token as an application configures it, [`PimSecret`]:
+//! held as is, or printed by a command the host runs once for every
+//! backend of an account sharing its memo.
 
-pub mod command;
-#[cfg(feature = "std")]
-pub mod memo;
-pub mod raw;
+use alloc::{format, string::String, sync::Arc, vec::Vec};
 
-use core::{error::Error, fmt, future::Future};
+use std::{collections::HashMap, sync::Mutex};
 
-use alloc::{string::String, vec::Vec};
-
-use io_free::io::Io;
+use io_free::{io::Io, vocab::Yields};
+use io_process::{ProcessAsk, ProcessCommand, ProcessExec};
 use secrecy::SecretString;
 
-/// A source of a secret, resolved over the vocabulary `V` of the backend
-/// holding it.
-pub trait PimSecret<V>: Send + Sync {
-    /// Resolves the secret.
-    fn get(&self, io: Io<V>) -> impl Future<Output = Result<SecretString, PimSecretError>> + Send;
+use crate::error::{PimError, PimErrorCode, Result};
 
-    /// Forgets a value the source keeps, once the backend saw it refused,
-    /// so that the next [`PimSecret::get`] resolves it again.
-    fn forget(&self) {}
-}
-
-/// Declares an application's enum of secret sources and implements
-/// [`PimSecret`] for it over any vocabulary its sources accept.
-///
-/// ```ignore
-/// use io_pim::pim_secret;
-///
-/// pim_secret! {
-///     pub enum AppSecret {
-///         Raw(PimSecretRaw),
-///         Command(PimSecretMemoCommand),
-///     }
-/// }
-/// ```
-#[macro_export]
-macro_rules! pim_secret {
-    (
-        $(#[$attr:meta])*
-        $vis:vis enum $name:ident {
-            $($(#[$variant_attr:meta])* $variant:ident($ty:ty)),* $(,)?
-        }
-    ) => {
-        $(#[$attr])*
-        $vis enum $name {
-            $($(#[$variant_attr])* $variant($ty)),*
-        }
-
-        impl<V> $crate::secret::PimSecret<V> for $name
-        where
-            $($ty: $crate::secret::PimSecret<V>,)*
-        {
-            async fn get(
-                &self,
-                io: $crate::secret::__private::Io<V>,
-            ) -> ::core::result::Result<$crate::secret::__private::SecretString, $crate::secret::PimSecretError> {
-                match *self {
-                    $($(#[$variant_attr])* Self::$variant(ref source) => {
-                        $crate::secret::PimSecret::get(source, io).await
-                    })*
-                }
-            }
-
-            fn forget(&self) {
-                match *self {
-                    $($(#[$variant_attr])* Self::$variant(ref source) => {
-                        $crate::secret::PimSecret::<V>::forget(source)
-                    })*
-                }
-            }
-        }
-    };
-}
-
-/// The failure of a secret source.
-///
-/// It never carries what a command printed on its standard output,
-/// which may hold the secret.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum PimSecretError {
-    /// The command has no program.
-    EmptyCommand,
-    /// The command failed.
+/// A secret: held as is, or the first line a command prints, its value
+/// kept in the memo the backends of an account share so that it runs
+/// once.
+pub enum PimSecret {
+    /// The secret itself.
+    Raw(SecretString),
+    /// The command printing it.
     Command {
         /// The program then its arguments.
         argv: Vec<String>,
-        /// Its exit code, `None` when a signal ended it or it could not
-        /// start.
-        status: Option<i32>,
-        /// What it wrote on its standard error, or why it could not
-        /// start.
-        stderr: String,
+        /// The memo of the account.
+        memo: Arc<PimSecretMemo>,
     },
 }
 
-impl fmt::Display for PimSecretError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyCommand => f.write_str("Secret command is empty"),
-            Self::Command { argv, stderr, .. } => {
-                let program = argv.first().map(String::as_str).unwrap_or_default();
+impl PimSecret {
+    /// The secret, a command's value taken from the memo, else run by the
+    /// host and kept.
+    pub async fn get<V: Yields<ProcessExec>>(&self, io: Io<V>) -> Result<SecretString> {
+        let (argv, memo) = match self {
+            Self::Raw(secret) => return Ok(secret.clone()),
+            Self::Command { argv, memo } => (argv, memo),
+        };
 
-                match stderr.trim() {
-                    "" => write!(f, "Secret command {program} failed"),
-                    stderr => write!(f, "Secret command {program} failed: {stderr}"),
-                }
-            }
+        if let Some(value) = memo.lock().unwrap().get(argv) {
+            return Ok(value.clone());
+        }
+
+        let command = ProcessCommand {
+            argv: argv.clone(),
+            stdin: Vec::new(),
+        };
+        let output = io.exec(command).await;
+
+        if output.status != Some(0) {
+            let text = format!("command {argv:?} failed");
+            return Err(PimError::new(PimErrorCode::Secret, text));
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let value = SecretString::from(stdout.lines().next().unwrap_or_default());
+        memo.lock().unwrap().insert(argv.clone(), value.clone());
+        Ok(value)
+    }
+
+    /// Forgets the value of a command, once a server refused it.
+    pub fn forget(&self) {
+        if let Self::Command { argv, memo } = self {
+            memo.lock().unwrap().remove(argv);
         }
     }
 }
 
-impl Error for PimSecretError {}
-
-/// What [`pim_secret!`](crate::pim_secret) names, so that an application
-/// needs no dependency of its own for it.
-#[doc(hidden)]
-pub mod __private {
-    pub use io_free::io::Io;
-    pub use secrecy::SecretString;
-}
+/// The values of the secret commands of an account, by argv.
+pub type PimSecretMemo = Mutex<HashMap<Vec<String>, SecretString>>;

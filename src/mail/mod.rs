@@ -1,8 +1,13 @@
 //! # Mail
 //!
-//! The mail domain: the params and outputs of its capabilities, and the
-//! coroutines carrying its rules.
+//! The mail capabilities and what they exchange: [`mailbox`] lists the
+//! mailboxes, [`envelope`] the message summaries, [`message`] submits a
+//! message and adds one to a mailbox. [`flag`], [`header`] and [`part`]
+//! hold the rules every binding reads a message by.
 
-pub mod message_add;
-pub mod send;
-pub mod submit;
+pub mod envelope;
+pub mod flag;
+pub mod header;
+pub mod mailbox;
+pub mod message;
+pub mod part;

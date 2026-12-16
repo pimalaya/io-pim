@@ -16,24 +16,14 @@ repository = "https://github.com/pimalaya/io-pim"
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-[features]
-default = []
-std = []
-
 [dependencies]
+chrono = { version = "0.4", default-features = false }
 io-free = { version = "0.1", default-features = false }
 io-process = { version = "0.1", default-features = false }
-log = { version = "0.4", default-features = false }
+io-sasl = { version = "0.3", default-features = false, features = ["client", "scram"] }
+mime-rs = { version = "0.2", default-features = false, features = ["encoding"] }
 secrecy = { version = "0.10", default-features = false }
 
-[dev-dependencies]
-io-process-std = { version = "0.1", default-features = false }
-
 [patch.crates-io]
-io-free = { git = "https://github.com/pimalaya/io-free", branch = "master" }
-io-process = { git = "https://github.com/pimalaya/io-process", branch = "master" }
-io-process-std = { git = "https://github.com/pimalaya/io-process-std", branch = "master" }
-
-[[test]]
-name = "secret"
-required-features = ["std"]
+io-free = { path = "../io-free" }
+io-process = { path = "../io-process" }

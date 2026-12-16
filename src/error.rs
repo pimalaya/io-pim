@@ -1,65 +1,108 @@
-//! # Errors
+//! # Error
 //!
-//! What a backend answers when it does not serve a capability, refuses
-//! a request or fails it.
+//! The one error of the contract, [`PimError`]: a stable code and the
+//! text the user reads, with its causes.
 
-use core::{error::Error, fmt};
+use core::{error::Error, fmt, iter};
 
-use alloc::sync::Arc;
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
 
-/// The error of a backend, shared so that an error stays cheap to clone.
-pub type PimSource = Arc<dyn Error + Send + Sync>;
+/// What went wrong, as a stable number and a kebab-case name.
+#[derive(Clone, Copy, Debug)]
+#[repr(u16)]
+pub enum PimErrorCode {
+    /// The backend does not serve the capability.
+    Unsupported = 1,
+    /// A secret could not be resolved.
+    Secret = 3,
+    /// A session could not be opened.
+    Session = 4,
+    /// The backend failed, for no reason the contract names.
+    Backend = 5,
+    /// A mailbox could not be read.
+    MailboxUnreadable = 6,
+    /// No mailbox answers to the name.
+    MailboxNotFound = 7,
+    /// A message could not be read.
+    MessageUnreadable = 8,
+    /// A message cannot be carried as it is.
+    MessageInvalid = 9,
+    /// The server refused a recipient.
+    RecipientRefused = 10,
+    /// The server refused the request to the user.
+    PermissionDenied = 11,
+    /// The request would exceed a quota.
+    QuotaExceeded = 12,
+    /// The server throttles the requests.
+    RateLimited = 13,
+}
 
-/// The failure of a capability asked of a backend.
-///
-/// A refusal or a failure carries the backend's own error as its source,
-/// so that an application can tell its causes apart by downcasting.
-#[derive(Clone, Debug)]
-pub enum PimError {
-    /// The backend does not serve the capability, and did nothing of
-    /// what the request asked.
-    Unsupported,
-    /// The backend refused the request before acting on it.
-    Refused(PimSource),
-    /// The request failed, possibly after the backend acted on it.
-    Failed(PimSource),
+impl PimErrorCode {
+    /// The kebab-case name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unsupported => "unsupported",
+            Self::Secret => "secret",
+            Self::Session => "session",
+            Self::Backend => "backend",
+            Self::MailboxUnreadable => "mailbox-unreadable",
+            Self::MailboxNotFound => "mailbox-not-found",
+            Self::MessageUnreadable => "message-unreadable",
+            Self::MessageInvalid => "message-invalid",
+            Self::RecipientRefused => "recipient-refused",
+            Self::PermissionDenied => "permission-denied",
+            Self::QuotaExceeded => "quota-exceeded",
+            Self::RateLimited => "rate-limited",
+        }
+    }
+}
+
+/// The one error of the contract: a code, the text the user reads and the
+/// causes printed below it, outermost first.
+#[derive(Debug)]
+pub struct PimError {
+    /// What went wrong.
+    pub code: PimErrorCode,
+    /// The text the user reads.
+    pub text: String,
+    /// The causes, outermost first.
+    pub sources: Vec<String>,
 }
 
 impl PimError {
-    /// A refusal caused by `err`.
-    pub fn refused(err: impl Error + Send + Sync + 'static) -> Self {
-        Self::Refused(Arc::new(err))
+    /// The error worded `text`, without causes.
+    pub fn new(code: PimErrorCode, text: impl ToString) -> Self {
+        let (text, sources) = (text.to_string(), Vec::new());
+        Self {
+            code,
+            text,
+            sources,
+        }
     }
 
-    /// A failure caused by `err`.
-    pub fn failed(err: impl Error + Send + Sync + 'static) -> Self {
-        Self::Failed(Arc::new(err))
-    }
-
-    /// The backend's own error, if any.
-    pub fn backend(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
-        match self {
-            Self::Unsupported => None,
-            Self::Refused(err) | Self::Failed(err) => Some(err.as_ref()),
+    /// The error worded as `err`, its causes as the sources.
+    pub fn caused(code: PimErrorCode, err: &dyn Error) -> Self {
+        let sources = iter::successors(err.source(), |err| (*err).source());
+        let sources = sources.map(ToString::to_string).collect();
+        let text = err.to_string();
+        Self {
+            code,
+            text,
+            sources,
         }
     }
 }
 
 impl fmt::Display for PimError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unsupported => f.write_str("Backend does not serve this capability"),
-            Self::Refused(_) => f.write_str("Backend refused the request"),
-            Self::Failed(_) => f.write_str("Backend request failed"),
-        }
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}: {}", self.code.name(), self.text)
     }
 }
 
-impl Error for PimError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Unsupported => None,
-            Self::Refused(err) | Self::Failed(err) => Some(err.as_ref()),
-        }
-    }
-}
+impl Error for PimError {}
+
+/// The result of every capability.
+pub type Result<T> = core::result::Result<T, PimError>;
