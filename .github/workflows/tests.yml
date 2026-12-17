@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+
+jobs:
+  tests:
+    uses: pimalaya/nix/.github/workflows/tests.yml@master
+    secrets: inherit
+
+  # NOTE: a target without std, so that a dependency or an `extern crate
+  # std` linking it fails the build.
+  no-std:
+    name: no_std build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [thumbv7em-none-eabi, wasm32v1-none]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --target ${{ matrix.target }}

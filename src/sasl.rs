@@ -2,7 +2,7 @@
 //!
 //! A SASL mechanism and its credentials as an application configures
 //! them, [`PimSasl`], shared by every binding authenticating with SASL,
-//! its secret resolved when the binding opens a session.
+//! its secret asked of the host when the binding opens a session.
 
 use alloc::{
     string::{String, ToString},
@@ -10,7 +10,6 @@ use alloc::{
 };
 
 use io_free::{io::Io, vocab::Yields};
-use io_process::ProcessExec;
 use io_sasl::{
     login::SaslLoginCreds, mechanism::Sasl, rfc4505::anonymous::SaslAnonymousCreds,
     rfc4616::plain::SaslPlainCreds, rfc5802::SaslScramCreds,
@@ -18,9 +17,12 @@ use io_sasl::{
 };
 use secrecy::SecretString;
 
-use crate::{error::Result, secret::PimSecret};
+use crate::{
+    error::Result,
+    secret::{PimSecretGet, PimSecretKey},
+};
 
-/// A SASL mechanism and its credentials, the secret unresolved.
+/// A SASL mechanism and its credentials, the secret named by its key.
 pub enum PimSasl {
     /// ANONYMOUS, with its trace message.
     Anonymous(Option<String>),
@@ -54,17 +56,20 @@ impl PimSasl {
         }
     }
 
-    /// The credentials, the secret resolved, `host` and `port` named in
-    /// the OAUTHBEARER header; the SCRAM nonce is left for the session to
-    /// draw.
-    pub async fn creds<V: Yields<ProcessExec>>(
+    /// The credentials, the secret asked of the host ([`PimSecretGet`]),
+    /// `host` and `port` named in the OAUTHBEARER header; the SCRAM nonce
+    /// is left for the session to draw.
+    pub async fn creds<V: Yields<PimSecretGet>>(
         &self,
         io: Io<V>,
         host: &str,
         port: u16,
     ) -> Result<Sasl> {
         let (username, secret) = match self.user() {
-            Some(user) => (user.username.clone(), user.secret.get(io).await?),
+            Some(user) => {
+                let secret = io.r#yield::<PimSecretGet, _, _>(user.secret, |secret| secret);
+                (user.username.clone(), secret.await?)
+            }
             None => (String::new(), SecretString::from("")),
         };
 
@@ -105,6 +110,79 @@ impl PimSasl {
 pub struct PimSaslUser {
     /// The user name.
     pub username: String,
-    /// The password or token.
-    pub secret: PimSecret,
+    /// The key of the password or token.
+    pub secret: PimSecretKey,
+}
+
+#[cfg(test)]
+mod tests {
+    use core::{future::Future, pin::pin};
+
+    use alloc::{string::String, vec, vec::Vec};
+
+    use io_free::{
+        buffer::ReadBuffer,
+        io::Io,
+        pump::{Pump, PumpState},
+    };
+    use io_sasl::mechanism::Sasl;
+    use secrecy::{ExposeSecret, SecretString};
+
+    use crate::{
+        sasl::*,
+        secret::{PimSecretKey, PimSecretOutput, PimSecretVocab, PimSecretYield},
+    };
+
+    /// Runs `coroutine`, answering each secret asked with `pass`, and
+    /// returns its output with the keys asked.
+    fn run<F: Future>(coroutine: F) -> (F::Output, Vec<PimSecretKey>) {
+        let coroutine = pin!(coroutine);
+        let mut pump = Pump::<PimSecretVocab, _, _>::new(coroutine, ReadBuffer::new(1, 1));
+        let mut asked = Vec::new();
+
+        let output = loop {
+            match pump.resume() {
+                PumpState::Yielded {
+                    request: PimSecretYield::Get(key),
+                    answer,
+                } => {
+                    asked.push(key);
+                    let secret = SecretString::from("pass");
+                    answer.reply(PimSecretOutput::Get(Ok(secret)));
+                }
+                PumpState::Yielded { .. } => panic!("credentials forget nothing"),
+                PumpState::Complete(output) => break output,
+            }
+        };
+
+        (output, asked)
+    }
+
+    #[test]
+    fn the_credentials_ask_the_secret_of_their_key() {
+        let user = PimSaslUser {
+            username: String::from("me"),
+            secret: PimSecretKey(7),
+        };
+        let sasl = PimSasl::Plain {
+            authzid: None,
+            user,
+        };
+        let (creds, asked) = run(sasl.creds(Io::<PimSecretVocab>::new(), "host", 143));
+
+        let Ok(Sasl::Plain(creds)) = creds else {
+            panic!("no PLAIN credentials");
+        };
+        assert_eq!("me", creds.authcid);
+        assert_eq!("pass", creds.passwd.expose_secret());
+        assert_eq!(vec![PimSecretKey(7)], asked);
+    }
+
+    #[test]
+    fn anonymous_credentials_ask_no_secret() {
+        let sasl = PimSasl::Anonymous(None);
+        let (creds, asked) = run(sasl.creds(Io::<PimSecretVocab>::new(), "host", 143));
+        assert!(matches!(creds, Ok(Sasl::Anonymous(_))));
+        assert!(asked.is_empty());
+    }
 }

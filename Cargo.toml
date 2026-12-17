@@ -19,11 +19,9 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 io-free = { version = "0.1", default-features = false }
-io-process = { version = "0.1", default-features = false }
 io-sasl = { version = "0.3", default-features = false, features = ["client", "scram"] }
 mime-rs = { version = "0.2", default-features = false, features = ["encoding", "parser"] }
 secrecy = { version = "0.10", default-features = false }
 
 [patch.crates-io]
 io-free = { git = "https://github.com/pimalaya/io-free", branch = "master" }
-io-process = { git = "https://github.com/pimalaya/io-process", branch = "master" }

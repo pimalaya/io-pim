@@ -40,11 +40,12 @@
 //! ## Credentials
 //!
 //! [`sasl::PimSasl`] holds a SASL mechanism and its credentials, the
-//! [`secret::PimSecret`] resolved by the binding when it opens a session,
-//! a command run through the host once per account.
+//! secret named by a [`secret::PimSecretKey`]. A binding asks the host
+//! for a secret when it opens a session, [`secret::PimSecretGet`], and
+//! tells it of a refused one, [`secret::PimSecretForget`]: how the host
+//! obtains and keeps a secret is its own.
 
 extern crate alloc;
-extern crate std;
 
 pub mod error;
 pub mod mail;
