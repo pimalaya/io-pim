@@ -126,6 +126,7 @@ dependencies = [
 [[package]]
 name = "io-free"
 version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-free?branch=master#6c13bb8e863d2b6bd5319eb3465f005844ca5950"
 
 [[package]]
 name = "io-pim"
@@ -142,6 +143,7 @@ dependencies = [
 [[package]]
 name = "io-process"
 version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-process?branch=master#9e06b5e3452c27e3db572a17e06eabec7e805506"
 dependencies = [
  "io-free",
 ]

@@ -25,5 +25,5 @@ mime-rs = { version = "0.2", default-features = false, features = ["encoding", "
 secrecy = { version = "0.10", default-features = false }
 
 [patch.crates-io]
-io-free = { path = "../io-free" }
-io-process = { path = "../io-process" }
+io-free = { git = "https://github.com/pimalaya/io-free", branch = "master" }
+io-process = { git = "https://github.com/pimalaya/io-process", branch = "master" }
