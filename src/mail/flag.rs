@@ -63,18 +63,26 @@ flag_write! {
 }
 
 /// The three flag writes of a backend writing them alike, each of
-/// [`PimFlagAdd`], [`PimFlagRemove`] and [`PimFlagSet`] served by it.
+/// [`PimFlagAdd`], [`PimFlagRemove`] and [`PimFlagSet`] served by it,
+/// unsupported by default.
 #[allow(async_fn_in_trait)]
 pub trait PimFlagWrite<V> {
     /// Adds, removes or sets flags, as `op` says.
     async fn flag_write(
         &mut self,
-        io: Io<V>,
-        mailbox: &str,
-        ids: &[&str],
-        flags: &[PimFlag],
+        _io: Io<V>,
+        _mailbox: &str,
+        _ids: &[&str],
+        _flags: &[PimFlag],
         op: PimFlagOp,
-    ) -> Result<PimFlagged>;
+    ) -> Result<PimFlagged> {
+        let name = match op {
+            PimFlagOp::Add => "flag add",
+            PimFlagOp::Remove => "flag remove",
+            PimFlagOp::Set => "flag set",
+        };
+        Err(PimError::new(PimErrorCode::Unsupported, name))
+    }
 }
 
 /// What a flag write does to the flags a message holds.

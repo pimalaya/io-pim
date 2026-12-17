@@ -6,6 +6,7 @@
 use core::{error::Error, fmt, iter, mem};
 
 use alloc::{
+    boxed::Box,
     string::{String, ToString},
     vec::Vec,
 };
@@ -83,6 +84,9 @@ pub struct PimError {
     pub text: String,
     /// The causes, outermost first.
     pub sources: Vec<String>,
+    /// The error a backend of the host's own failed with, for the host to
+    /// read back what the code does not name; `None` from a binding.
+    pub origin: Option<Box<dyn Error + Send + Sync>>,
 }
 
 impl PimError {
@@ -93,6 +97,7 @@ impl PimError {
             code,
             text,
             sources,
+            origin: None,
         }
     }
 
@@ -105,7 +110,16 @@ impl PimError {
             code,
             text,
             sources,
+            origin: None,
         }
+    }
+
+    /// The error worded as `err`, its causes as the sources, `err` kept as
+    /// its origin.
+    pub fn originated(code: PimErrorCode, err: impl Error + Send + Sync + 'static) -> Self {
+        let mut caused = Self::caused(code, &err);
+        caused.origin = Some(Box::new(err));
+        caused
     }
 
     /// The error worded `text`, `err` then its causes as the sources.
@@ -167,5 +181,16 @@ mod tests {
         assert_eq!("outer", err.text);
         assert_eq!(vec!["inner", "cause"], err.sources);
         assert_eq!("mailbox-not-found: outer", err.to_string());
+    }
+
+    /// The origin reads back as the error it was, the text worded as it.
+    #[test]
+    fn an_origin_reads_back_as_the_error_it_was() {
+        let cause = PimError::new(PimErrorCode::Busy, "locked");
+        let err = PimError::originated(PimErrorCode::Backend, cause);
+
+        assert_eq!("busy: locked", err.text);
+        let origin = err.origin.unwrap().downcast::<PimError>().unwrap();
+        assert_eq!(vec![String::from("locked")], vec![origin.text]);
     }
 }

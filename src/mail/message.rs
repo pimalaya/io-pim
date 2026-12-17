@@ -70,6 +70,19 @@ pub trait PimMessageAdd<V> {
     ) -> Result<Option<String>> {
         Err(PimError::new(PimErrorCode::Unsupported, "message add"))
     }
+
+    /// Adds the copy of a message just submitted, as
+    /// [`Self::message_add`] does but for an id the backend fails to look
+    /// up once the message is added, left unknown.
+    async fn message_file(
+        &mut self,
+        io: Io<V>,
+        mailbox: &str,
+        message: &[u8],
+        flags: &[PimFlag],
+    ) -> Result<Option<String>> {
+        self.message_add(io, mailbox, message, flags).await
+    }
 }
 
 /// The copy of the messages of `ids` from the mailbox `from` to the mailbox
@@ -124,22 +137,29 @@ pub trait PimMessageDelete<V> {
 }
 
 /// What a backend deleting messages trash first serves
-/// [`PimMessageDelete`] by, beside its [`PimMessageMove`].
+/// [`PimMessageDelete`] by, beside its [`PimMessageMove`]; each method
+/// unsupported by default, as the deletion it serves.
 #[allow(async_fn_in_trait)]
 pub trait PimMessageTrash<V>: PimMessageMove<V> {
     /// The id of the mailbox marked as the trash, `None` without one.
-    async fn mailbox_trash(&mut self, io: Io<V>) -> Result<Option<String>>;
+    async fn mailbox_trash(&mut self, _io: Io<V>) -> Result<Option<String>> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    }
 
     /// The id of the mailbox a name, an id or a role stands for.
-    async fn mailbox_resolve(&mut self, io: Io<V>, mailbox: &str) -> Result<String>;
+    async fn mailbox_resolve(&mut self, _io: Io<V>, _mailbox: &str) -> Result<String> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    }
 
     /// Removes the messages of `ids` from the mailbox of id `mailbox`.
     async fn message_expunge(
         &mut self,
-        io: Io<V>,
-        mailbox: &str,
-        ids: &[&str],
-    ) -> Result<PimMessagesDeleted>;
+        _io: Io<V>,
+        _mailbox: &str,
+        _ids: &[&str],
+    ) -> Result<PimMessagesDeleted> {
+        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    }
 }
 
 impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
