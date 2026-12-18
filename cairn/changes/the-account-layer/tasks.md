@@ -11,7 +11,7 @@ change: the-account-layer
 - [x] io-pim-account repository created locally by the owner's grant (no remote), its cairn and first change the-account-layer (2026-12-18)
 - [x] First slice: envelope list (IMAP, Maildir), message send (SMTP with IMAP copy), Raw and Command secrets, a REPL keeping one session (io-pim-account 2026-12-18, its Stalwart test of two coroutines on one App)
 - [x] Remaining capabilities across every binding (io-imap, io-smtp, io-jmap, io-gmail, io-msgraph, io-maildir, io-mbox): receivers, then mailboxes, messages and flags, search and vacation, each with params and outputs (2026-12-18)
-- [ ] io-maildir and io-mbox `pim` features without std and host
+- [x] io-maildir and io-mbox `pim` features without std and host: the wall clock and identity asked of the host (P3 revised by the owner, io-free cairn 2026-12-18), io-maildir and io-mbox host-requests logs (2026-12-18)
 - [ ] pimdir as a host-served backend, Himalaya's binding as its module
 - [ ] Himalaya on io-pim-account, v3 parity gate (local, HTTP, Stalwart), tests, clippy sets
 - [ ] Git grant: push, pins and relock in one go
