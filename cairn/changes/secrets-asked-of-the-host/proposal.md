@@ -1,7 +1,7 @@
 ---
 cairn: change
 id: secrets-asked-of-the-host
-status: active
+status: landed
 created: 2026-12-17
 ---
 

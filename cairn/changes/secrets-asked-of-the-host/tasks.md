@@ -12,4 +12,4 @@ change: secrets-asked-of-the-host
 - [x] CI workflow with the no_std build
 - [x] Bindings moved (io-imap, io-smtp, io-jmap, io-gmail, io-msgraph), Himalaya the host, pimalaya-config `SecretResolver::forget`
 - [x] Gate: fmt, clippy on all targets, tests; Himalaya parity against v3 (http 332/332, local 1450/1456 as before, Stalwart partial 1230/1230, stopped by the owner)
-- [ ] Spec folded (secret, and the Credentials paragraph of src/lib.rs), log written
+- [x] Spec folded (secret; the Credentials paragraph of src/lib.rs was already written), log written, landed as superseded in part by the-account-layer (2026-12-18)

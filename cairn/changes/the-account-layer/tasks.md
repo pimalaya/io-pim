@@ -1,0 +1,19 @@
+---
+cairn: tasks
+change: the-account-layer
+---
+
+- [x] Design discussion and owner rulings (2026-12-18)
+- [x] Plan reviewed from five angles, adjusted (2026-12-18)
+- [x] Owner answers to the open points, owner go (2026-12-18)
+- [x] apps-only-declare and secrets-asked-of-the-host landed as superseded in part, spec folded in full (owner, 2026-12-18), catalogue.md and pool.md retired (2026-12-18)
+- [ ] Himalaya rebuild-from-a-flat-yardstick folded and closed
+- [ ] io-pim-account repository created by the owner, its cairn and first change
+- [ ] First slice: envelope list (IMAP, Maildir), message send (SMTP with IMAP copy), Raw and Command secrets, a REPL keeping one session
+- [ ] Remaining capabilities across every binding (io-imap, io-smtp, io-jmap, io-gmail, io-msgraph, io-maildir, io-mbox)
+- [ ] io-maildir and io-mbox `pim` features without std and host
+- [ ] pimdir as a host-served backend, Himalaya's binding as its module
+- [ ] Himalaya on io-pim-account, v3 parity gate (local, HTTP, Stalwart), tests, clippy sets
+- [ ] Git grant: push, pins and relock in one go
+- [ ] Specs folded, logs written in every repository moved
+- [ ] Follow-up changes opened: `NetProfile` settings (io-net), io-pim-account-std, keyring and OAuth
