@@ -20,9 +20,7 @@ use crate::{
     session::PimBackend,
 };
 
-/// The reading of the message `id` of a mailbox (a name, an id or a role,
-/// as the backend reads it), unsupported by default; with `seen`, the
-/// message is marked seen, as its flags then tell.
+/// The reading of a message, unsupported by default.
 #[allow(async_fn_in_trait)]
 pub trait PimMessageGet<V>: PimBackend {
     /// Reads a message.
@@ -30,12 +28,21 @@ pub trait PimMessageGet<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _mailbox: &str,
-        _id: &str,
-        _seen: bool,
+        _params: &PimMessageGetParams<'_>,
     ) -> Result<PimMessage> {
         Err(PimError::new(PimErrorCode::Unsupported, "message get"))
     }
+}
+
+/// What a reading asks: the message `id` of `mailbox`.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMessageGetParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+    /// The id of the message.
+    pub id: &'a str,
+    /// Whether the message is marked seen, as its flags then tell.
+    pub seen: bool,
 }
 
 /// A message read: its RFC 5322 bytes and its flags.
@@ -131,9 +138,8 @@ pub struct PimMessageAdded {
     pub id: Option<String>,
 }
 
-/// The copy of the messages of `ids` from the mailbox `from` to the mailbox
-/// `to` (each a name, an id or a role, as the backend reads it),
-/// unsupported by default.
+/// The copy of messages from one mailbox to another, unsupported by
+/// default.
 #[allow(async_fn_in_trait)]
 pub trait PimMessageCopy<V>: PimBackend {
     /// Copies messages.
@@ -141,16 +147,14 @@ pub trait PimMessageCopy<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _from: &str,
-        _to: &str,
-        _ids: &[&str],
+        _params: &PimMessageCopyParams<'_>,
     ) -> Result<PimMessagesDone> {
         Err(PimError::new(PimErrorCode::Unsupported, "message copy"))
     }
 }
 
-/// The move of the messages of `ids` from the mailbox `from` to the mailbox
-/// `to`, unsupported by default.
+/// The move of messages from one mailbox to another, unsupported by
+/// default.
 #[allow(async_fn_in_trait)]
 pub trait PimMessageMove<V>: PimBackend {
     /// Moves messages.
@@ -158,18 +162,27 @@ pub trait PimMessageMove<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _from: &str,
-        _to: &str,
-        _ids: &[&str],
+        _params: &PimMessageCopyParams<'_>,
     ) -> Result<PimMessagesDone> {
         Err(PimError::new(PimErrorCode::Unsupported, "message move"))
     }
 }
 
-/// The deletion of the messages of `ids` from a mailbox, trash first: moved
-/// to `trash`, else to the mailbox the backend marks as the trash, or
-/// removed when already there; unsupported by default. `None` when no
-/// trash is given nor marked.
+/// What a copy or a move asks: the messages of `ids` from the mailbox
+/// `from` to the mailbox `to`.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMessageCopyParams<'a> {
+    /// The mailbox the messages are in: a name, an id or a role, as the
+    /// backend reads it.
+    pub from: &'a str,
+    /// The mailbox the messages go to, read the same way.
+    pub to: &'a str,
+    /// The ids of the messages.
+    pub ids: &'a [&'a str],
+}
+
+/// The deletion of messages, trash first, unsupported by default: `None`
+/// when no trash is given nor marked.
 #[allow(async_fn_in_trait)]
 pub trait PimMessageDelete<V>: PimBackend {
     /// Deletes messages.
@@ -177,12 +190,23 @@ pub trait PimMessageDelete<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _mailbox: &str,
-        _ids: &[&str],
-        _trash: Option<&str>,
+        _params: &PimMessageDeleteParams<'_>,
     ) -> Result<Option<PimMessagesDeleted>> {
         Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
     }
+}
+
+/// What a deletion asks: the messages of `ids` of `mailbox` moved to
+/// `trash`, else to the mailbox the backend marks as the trash, or removed
+/// when already there.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMessageDeleteParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+    /// The ids of the messages.
+    pub ids: &'a [&'a str],
+    /// The trash, read the same way; `None` for the one the backend marks.
+    pub trash: Option<&'a str>,
 }
 
 /// What a backend deleting messages trash first serves
@@ -226,10 +250,13 @@ impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
         &self,
         io: Io<V>,
         session: &mut Self::Session,
-        mailbox: &str,
-        ids: &[&str],
-        trash: Option<&str>,
+        params: &PimMessageDeleteParams<'_>,
     ) -> Result<Option<PimMessagesDeleted>> {
+        let PimMessageDeleteParams {
+            mailbox,
+            ids,
+            trash,
+        } = *params;
         let trash = match trash {
             Some(trash) => trash.to_string(),
             None => match self.mailbox_trash(io, session).await? {
@@ -247,9 +274,12 @@ impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
                 .map(Some);
         }
 
-        let moved = self
-            .message_move(io, session, &mailbox, &trash, ids)
-            .await?;
+        let moved = PimMessageCopyParams {
+            from: &mailbox,
+            to: &trash,
+            ids,
+        };
+        let moved = self.message_move(io, session, &moved).await?;
         Ok(Some(PimMessagesDeleted {
             deletion: PimDeletion::Trashed,
             count: moved.count,
@@ -365,10 +395,9 @@ mod tests {
             &self,
             _io: Io<Hand>,
             session: &mut Self::Session,
-            from: &str,
-            to: &str,
-            ids: &[&str],
+            params: &PimMessageCopyParams<'_>,
         ) -> Result<PimMessagesDone> {
+            let PimMessageCopyParams { from, to, ids } = *params;
             session.0.push(format!("move {from} {to}"));
             Ok(pim_messages_found(ids, |id| id != "9"))
         }
@@ -430,7 +459,12 @@ mod tests {
         let backend = Trash { trash };
         let mut writes = Writes::default();
         let ids = ["1", "9"];
-        let deleted = run(backend.message_delete(IO, &mut writes, mailbox, &ids, given));
+        let params = PimMessageDeleteParams {
+            mailbox,
+            ids: &ids,
+            trash: given,
+        };
+        let deleted = run(backend.message_delete(IO, &mut writes, &params));
         let deleted = deleted.unwrap();
         let deleted = deleted.map(|d| (d.deletion, d.count, d.errors.len()));
         (deleted, writes.0)

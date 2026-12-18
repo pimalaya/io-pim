@@ -19,8 +19,7 @@
 //! [`mail::message::PimMessageGet`], [`mail::message::PimSubmit`],
 //! [`mail::message::PimMessageAdd`], [`mail::message::PimMessageCopy`],
 //! [`mail::message::PimMessageMove`], [`mail::message::PimMessageDelete`],
-//! [`mail::flag::PimFlagAdd`], [`mail::flag::PimFlagRemove`],
-//! [`mail::flag::PimFlagSet`], [`mail::vacation::PimVacationGet`] and
+//! [`mail::flag::PimFlagWrite`], [`mail::vacation::PimVacationGet`] and
 //! [`mail::vacation::PimVacationSet`]. A protocol library implements them
 //! all on its configuration, bounding each impl by the requests it asks,
 //! those it does not serve left to the defaults. A capability takes one
