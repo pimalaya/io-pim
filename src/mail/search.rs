@@ -95,7 +95,7 @@ impl Route for PimSearchMatch {
 
 /// The conditions a mail server searches, joined by three operators. A
 /// date reads the `Date:` header, the sent-at.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum PimSearchFilter {
     /// Both conditions.
     And(Box<PimSearchFilter>, Box<PimSearchFilter>),
@@ -138,7 +138,7 @@ pub enum PimSearchFilter {
 }
 
 /// The text of a condition: a word, a prefix or a phrase.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PimSearchText {
     /// The text, without quotes or wildcard.
     pub text: String,
@@ -149,7 +149,7 @@ pub struct PimSearchText {
 }
 
 /// An order: a key and its direction.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct PimSearchSort {
     /// The key.
     pub key: PimSearchSortKey,

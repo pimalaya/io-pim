@@ -77,7 +77,7 @@ pub struct PimVacation {
 
 /// What a change of the auto-reply names: a field `None` is kept,
 /// `Some(None)` cleared.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PimVacationPatch {
     /// Whether it answers.
     pub enabled: Option<bool>,
