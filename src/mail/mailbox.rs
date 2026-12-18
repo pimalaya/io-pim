@@ -31,8 +31,7 @@ const ROLES: [(PimMailboxRole, &str); 11] = [
     (PimMailboxRole::Trash, "trash"),
 ];
 
-/// The mailboxes of an account, unsupported by default. The counts are
-/// asked with `counts`, a backend without them ignoring it.
+/// The mailboxes of an account, unsupported by default.
 #[allow(async_fn_in_trait)]
 pub trait PimMailboxList<V>: PimBackend {
     /// Lists the mailboxes.
@@ -40,16 +39,39 @@ pub trait PimMailboxList<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _counts: bool,
+        _params: &PimMailboxListParams<'_>,
     ) -> Result<PimMailboxes> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox list"))
     }
 }
 
-/// The creation of `name`, one level of the hierarchy, at the top or under
-/// `parent` (a name, an id or a role, as the backend reads it),
-/// unsupported by default: its id, when the backend names it, and its
-/// full name.
+/// What a listing asks.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMailboxListParams<'a> {
+    /// Whether each mailbox carries its counts; a backend without them
+    /// ignores it.
+    pub counts: bool,
+    /// The aliases the backend resolves to a mailbox path of its own; a
+    /// backend naming no mailbox by path ignores them.
+    pub aliases: &'a [&'a str],
+}
+
+/// A listing: the mailboxes, the error of each one that could not be read,
+/// by id (`None` when the backend could not name it), and the mailbox path
+/// of each alias the backend resolved.
+#[derive(Default)]
+pub struct PimMailboxes {
+    /// The mailboxes read.
+    pub mailboxes: Vec<PimMailbox>,
+    /// The error of each mailbox that could not be read.
+    pub errors: Vec<(Option<String>, PimError)>,
+    /// Each alias asked that the backend resolved, with the mailbox path it
+    /// resolved it to; an alias it could not resolve is left out.
+    pub aliases: Vec<(String, String)>,
+}
+
+/// The creation of a mailbox, one level of the hierarchy, unsupported by
+/// default.
 #[allow(async_fn_in_trait)]
 pub trait PimMailboxCreate<V>: PimBackend {
     /// Creates a mailbox.
@@ -57,16 +79,33 @@ pub trait PimMailboxCreate<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _name: &str,
-        _parent: Option<&str>,
-    ) -> Result<(Option<String>, String)> {
+        _params: &PimMailboxCreateParams<'_>,
+    ) -> Result<PimMailboxCreated> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox create"))
     }
 }
 
-/// The renaming of the last level of a mailbox to `name`, its parent kept,
-/// unsupported by default: its id once renamed, when the backend names
-/// it, and its full name.
+/// What a creation asks: `name` at the top or under `parent`.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMailboxCreateParams<'a> {
+    /// The name, one level of the hierarchy.
+    pub name: &'a str,
+    /// The parent: a name, an id or a role, as the backend reads it.
+    pub parent: Option<&'a str>,
+}
+
+/// A mailbox created: its id, when the backend names it, and its full
+/// name.
+#[derive(Clone, Debug, Default)]
+pub struct PimMailboxCreated {
+    /// The id of the mailbox created.
+    pub id: Option<String>,
+    /// Its full name.
+    pub name: String,
+}
+
+/// The renaming of the last level of a mailbox, its parent kept,
+/// unsupported by default.
 #[allow(async_fn_in_trait)]
 pub trait PimMailboxRename<V>: PimBackend {
     /// Renames a mailbox.
@@ -74,15 +113,33 @@ pub trait PimMailboxRename<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _mailbox: &str,
-        _name: &str,
-    ) -> Result<(Option<String>, String)> {
+        _params: &PimMailboxRenameParams<'_>,
+    ) -> Result<PimMailboxRenamed> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox rename"))
     }
 }
 
+/// What a renaming asks: the last level of `mailbox` renamed to `name`.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMailboxRenameParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+    /// The new name of its last level.
+    pub name: &'a str,
+}
+
+/// A mailbox renamed: its id once renamed, when the backend names it, and
+/// its full name.
+#[derive(Clone, Debug, Default)]
+pub struct PimMailboxRenamed {
+    /// The id of the mailbox once renamed.
+    pub id: Option<String>,
+    /// Its full name.
+    pub name: String,
+}
+
 /// The deletion of a mailbox and the messages it holds, unsupported by
-/// default: the id of the mailbox deleted.
+/// default.
 #[allow(async_fn_in_trait)]
 pub trait PimMailboxDelete<V>: PimBackend {
     /// Deletes a mailbox.
@@ -90,19 +147,24 @@ pub trait PimMailboxDelete<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _mailbox: &str,
-    ) -> Result<String> {
+        _params: &PimMailboxDeleteParams<'_>,
+    ) -> Result<PimMailboxDeleted> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox delete"))
     }
 }
 
-/// A listing: the mailboxes, and the error of each one that could not be
-/// read, by id (`None` when the backend could not name it).
-pub struct PimMailboxes {
-    /// The mailboxes read.
-    pub mailboxes: Vec<PimMailbox>,
-    /// The error of each mailbox that could not be read.
-    pub errors: Vec<(Option<String>, PimError)>,
+/// What a deletion asks.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMailboxDeleteParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+}
+
+/// A mailbox deleted.
+#[derive(Clone, Debug, Default)]
+pub struct PimMailboxDeleted {
+    /// The id of the mailbox deleted.
+    pub id: String,
 }
 
 /// A mailbox, the same whatever the backend; counts are `None` when the
