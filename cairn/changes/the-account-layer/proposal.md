@@ -71,7 +71,7 @@ io-imap, io-smtp, io-jmap, io-gmail, io-msgraph, io-maildir, io-mbox, each behin
 
 - `XPimBackend { config, session, sent }` split into a configuration type implementing the traits and a session type.
 - A session opener taking clear credentials and a closer (IMAP `LOGOUT` then close, SMTP `QUIT` then close, HTTP the layer's connections).
-- Gmail and Graph: `sent` becomes the submit's output (`PimSubmitOutput`, opaque), passed to the filing; Gmail keeps comparing the bytes.
+- Gmail and Graph: `sent` becomes the submit's output (`PimSubmitOutput`, opaque), passed to the filing; Gmail labels the id the submission gave, no longer comparing the bytes (owner, 2026-12-18).
 - Outputs carry what Himalaya reads off the backend today: the mailbox path of a role alias (Maildir), the keyword spelling (JMAP), `queued` (pimdir).
 - Declarations computed from the configuration where they depend on it (Maildir keywords); Graph declares its Sent copy as always filed.
 - io-maildir and io-mbox: their `pim` feature stops pulling std and a host (io-fs-std, libc in src/lock/host.rs), or the no_std gate covers the network bindings only.
