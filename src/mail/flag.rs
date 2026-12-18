@@ -9,7 +9,10 @@ use alloc::{string::String, vec::Vec};
 
 use io_free::io::Io;
 
-use crate::error::{PimError, PimErrorCode, Result};
+use crate::{
+    error::{PimError, PimErrorCode, Result},
+    session::PimBackend,
+};
 
 /// A flag write capability, unsupported by default, served by
 /// [`PimFlagWrite`] on a backend writing the three alike.
@@ -17,11 +20,12 @@ macro_rules! flag_write {
     ($(#[$doc:meta])* $trait:ident::$method:ident($op:ident, $name:literal)) => {
         $(#[$doc])*
         #[allow(async_fn_in_trait)]
-        pub trait $trait<V> {
+        pub trait $trait<V>: PimBackend {
             /// Writes flags.
             async fn $method(
-                &mut self,
+                &self,
                 _io: Io<V>,
+                _session: &mut Self::Session,
                 _mailbox: &str,
                 _ids: &[&str],
                 _flags: &[PimFlag],
@@ -32,13 +36,14 @@ macro_rules! flag_write {
 
         impl<V, T: PimFlagWrite<V>> $trait<V> for T {
             async fn $method(
-                &mut self,
+                &self,
                 io: Io<V>,
+                session: &mut Self::Session,
                 mailbox: &str,
                 ids: &[&str],
                 flags: &[PimFlag],
             ) -> Result<PimFlagged> {
-                self.flag_write(io, mailbox, ids, flags, PimFlagOp::$op).await
+                self.flag_write(io, session, mailbox, ids, flags, PimFlagOp::$op).await
             }
         }
     };
@@ -66,11 +71,12 @@ flag_write! {
 /// [`PimFlagAdd`], [`PimFlagRemove`] and [`PimFlagSet`] served by it,
 /// unsupported by default.
 #[allow(async_fn_in_trait)]
-pub trait PimFlagWrite<V> {
+pub trait PimFlagWrite<V>: PimBackend {
     /// Adds, removes or sets flags, as `op` says.
     async fn flag_write(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _mailbox: &str,
         _ids: &[&str],
         _flags: &[PimFlag],
@@ -121,7 +127,7 @@ const FLAGS: [(PimFlagIana, &str, &str); 11] = [
 ];
 
 /// A flag as the backend spells it, and the IANA keyword it stands for.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct PimFlag {
     /// The spelling.
     pub raw: String,

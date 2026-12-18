@@ -21,26 +21,36 @@ use crate::{
         header::{pim_header_decode, pim_message_id},
         part::{pim_media_type, pim_part_is_protocol, pim_part_marks_attachment},
     },
+    session::PimBackend,
 };
 
-/// The envelopes of a mailbox, most recent first, unsupported by default:
-/// page `page`, from 1, of `size` envelopes, every one without a size.
-/// The mailbox is a name, an id or a role, as the backend reads it. With
-/// `attachment`, each tells whether its message holds an attachment; a
-/// backend telling it anyway ignores it.
+/// The envelopes of a mailbox, most recent first, unsupported by default.
 #[allow(async_fn_in_trait)]
-pub trait PimEnvelopeList<V> {
+pub trait PimEnvelopeList<V>: PimBackend {
     /// Lists a page of envelopes.
     async fn envelope_list(
-        &mut self,
+        &self,
         _io: Io<V>,
-        _mailbox: &str,
-        _page: u32,
-        _size: Option<u32>,
-        _attachment: bool,
+        _session: &mut Self::Session,
+        _params: &PimEnvelopeListParams<'_>,
     ) -> Result<PimEnvelopes> {
         Err(PimError::new(PimErrorCode::Unsupported, "envelope list"))
     }
+}
+
+/// What an envelope listing asks: page `page`, from 1, of `size`
+/// envelopes, every one without a size.
+#[derive(Clone, Copy, Debug)]
+pub struct PimEnvelopeListParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+    /// The page, from 1.
+    pub page: u32,
+    /// The envelopes per page, every one without a size.
+    pub size: Option<u32>,
+    /// Whether each envelope tells if its message holds an attachment; a
+    /// backend telling it anyway ignores it.
+    pub attachment: bool,
 }
 
 /// A page of envelopes, whether a page follows, how many messages the

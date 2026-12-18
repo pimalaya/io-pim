@@ -11,7 +11,10 @@ use alloc::{format, string::String, vec::Vec};
 
 use io_free::io::Io;
 
-use crate::error::{PimError, PimErrorCode, Result};
+use crate::{
+    error::{PimError, PimErrorCode, Result},
+    session::PimBackend,
+};
 
 /// Each role and its lowercase wire spelling, `spam` a second one of junk.
 const ROLES: [(PimMailboxRole, &str); 11] = [
@@ -31,9 +34,14 @@ const ROLES: [(PimMailboxRole, &str); 11] = [
 /// The mailboxes of an account, unsupported by default. The counts are
 /// asked with `counts`, a backend without them ignoring it.
 #[allow(async_fn_in_trait)]
-pub trait PimMailboxList<V> {
+pub trait PimMailboxList<V>: PimBackend {
     /// Lists the mailboxes.
-    async fn mailbox_list(&mut self, _io: Io<V>, _counts: bool) -> Result<PimMailboxes> {
+    async fn mailbox_list(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        _counts: bool,
+    ) -> Result<PimMailboxes> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox list"))
     }
 }
@@ -43,11 +51,12 @@ pub trait PimMailboxList<V> {
 /// unsupported by default: its id, when the backend names it, and its
 /// full name.
 #[allow(async_fn_in_trait)]
-pub trait PimMailboxCreate<V> {
+pub trait PimMailboxCreate<V>: PimBackend {
     /// Creates a mailbox.
     async fn mailbox_create(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _name: &str,
         _parent: Option<&str>,
     ) -> Result<(Option<String>, String)> {
@@ -59,11 +68,12 @@ pub trait PimMailboxCreate<V> {
 /// unsupported by default: its id once renamed, when the backend names
 /// it, and its full name.
 #[allow(async_fn_in_trait)]
-pub trait PimMailboxRename<V> {
+pub trait PimMailboxRename<V>: PimBackend {
     /// Renames a mailbox.
     async fn mailbox_rename(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _mailbox: &str,
         _name: &str,
     ) -> Result<(Option<String>, String)> {
@@ -74,9 +84,14 @@ pub trait PimMailboxRename<V> {
 /// The deletion of a mailbox and the messages it holds, unsupported by
 /// default: the id of the mailbox deleted.
 #[allow(async_fn_in_trait)]
-pub trait PimMailboxDelete<V> {
+pub trait PimMailboxDelete<V>: PimBackend {
     /// Deletes a mailbox.
-    async fn mailbox_delete(&mut self, _io: Io<V>, _mailbox: &str) -> Result<String> {
+    async fn mailbox_delete(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        _mailbox: &str,
+    ) -> Result<String> {
         Err(PimError::new(PimErrorCode::Unsupported, "mailbox delete"))
     }
 }

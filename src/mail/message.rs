@@ -17,17 +17,19 @@ use io_free::io::Io;
 use crate::{
     error::{PimError, PimErrorCode, Result},
     mail::flag::PimFlag,
+    session::PimBackend,
 };
 
 /// The reading of the message `id` of a mailbox (a name, an id or a role,
 /// as the backend reads it), unsupported by default; with `seen`, the
 /// message is marked seen, as its flags then tell.
 #[allow(async_fn_in_trait)]
-pub trait PimMessageGet<V> {
+pub trait PimMessageGet<V>: PimBackend {
     /// Reads a message.
     async fn message_get(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _mailbox: &str,
         _id: &str,
         _seen: bool,
@@ -48,26 +50,43 @@ pub struct PimMessage {
 /// envelope read off its header as the protocol needs it, its `Bcc:`
 /// field kept from the recipients.
 #[allow(async_fn_in_trait)]
-pub trait PimSubmit<V> {
+pub trait PimSubmit<V>: PimBackend {
     /// Submits a message.
-    async fn submit(&mut self, _io: Io<V>, _message: &[u8]) -> Result<()> {
+    async fn submit(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        _params: &PimSubmitParams<'_>,
+    ) -> Result<PimSubmitOutput> {
         Err(PimError::new(PimErrorCode::Unsupported, "submit"))
     }
 }
 
-/// The addition of a message to a mailbox (a name, an id or a role, as
-/// the backend reads it) with `flags`, unsupported by default: the id it
-/// got, when the backend names it.
+/// What a submission asks.
+#[derive(Clone, Copy, Debug)]
+pub struct PimSubmitParams<'a> {
+    /// The RFC 5322 bytes, lent.
+    pub message: &'a [u8],
+}
+
+/// What a submission tells the filing of its copy, opaque to the caller:
+/// the id the backend gave the message sent, when it names one.
+#[derive(Clone, Debug, Default)]
+pub struct PimSubmitOutput {
+    /// The id of the message sent.
+    pub id: Option<String>,
+}
+
+/// The addition of a message to a mailbox, unsupported by default.
 #[allow(async_fn_in_trait)]
-pub trait PimMessageAdd<V> {
+pub trait PimMessageAdd<V>: PimBackend {
     /// Adds a message.
     async fn message_add(
-        &mut self,
+        &self,
         _io: Io<V>,
-        _mailbox: &str,
-        _message: &[u8],
-        _flags: &[PimFlag],
-    ) -> Result<Option<String>> {
+        _session: &mut Self::Session,
+        _params: &PimMessageAddParams<'_>,
+    ) -> Result<PimMessageAdded> {
         Err(PimError::new(PimErrorCode::Unsupported, "message add"))
     }
 
@@ -75,25 +94,53 @@ pub trait PimMessageAdd<V> {
     /// [`Self::message_add`] does but for an id the backend fails to look
     /// up once the message is added, left unknown.
     async fn message_file(
-        &mut self,
+        &self,
         io: Io<V>,
-        mailbox: &str,
-        message: &[u8],
-        flags: &[PimFlag],
-    ) -> Result<Option<String>> {
-        self.message_add(io, mailbox, message, flags).await
+        session: &mut Self::Session,
+        params: &PimMessageFileParams<'_>,
+    ) -> Result<PimMessageAdded> {
+        self.message_add(io, session, &params.add).await
     }
+}
+
+/// What an addition asks.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMessageAddParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+    /// The RFC 5322 bytes, lent.
+    pub message: &'a [u8],
+    /// The flags the message gets.
+    pub flags: &'a [PimFlag],
+}
+
+/// What the filing of a sent copy asks: the addition, and what the
+/// submission told.
+#[derive(Clone, Copy, Debug)]
+pub struct PimMessageFileParams<'a> {
+    /// The addition.
+    pub add: PimMessageAddParams<'a>,
+    /// What the submission of the message told.
+    pub sent: &'a PimSubmitOutput,
+}
+
+/// A message added: the id it got, when the backend names it.
+#[derive(Clone, Debug, Default)]
+pub struct PimMessageAdded {
+    /// The id of the message added.
+    pub id: Option<String>,
 }
 
 /// The copy of the messages of `ids` from the mailbox `from` to the mailbox
 /// `to` (each a name, an id or a role, as the backend reads it),
 /// unsupported by default.
 #[allow(async_fn_in_trait)]
-pub trait PimMessageCopy<V> {
+pub trait PimMessageCopy<V>: PimBackend {
     /// Copies messages.
     async fn message_copy(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _from: &str,
         _to: &str,
         _ids: &[&str],
@@ -105,11 +152,12 @@ pub trait PimMessageCopy<V> {
 /// The move of the messages of `ids` from the mailbox `from` to the mailbox
 /// `to`, unsupported by default.
 #[allow(async_fn_in_trait)]
-pub trait PimMessageMove<V> {
+pub trait PimMessageMove<V>: PimBackend {
     /// Moves messages.
     async fn message_move(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _from: &str,
         _to: &str,
         _ids: &[&str],
@@ -123,11 +171,12 @@ pub trait PimMessageMove<V> {
 /// removed when already there; unsupported by default. `None` when no
 /// trash is given nor marked.
 #[allow(async_fn_in_trait)]
-pub trait PimMessageDelete<V> {
+pub trait PimMessageDelete<V>: PimBackend {
     /// Deletes messages.
     async fn message_delete(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _mailbox: &str,
         _ids: &[&str],
         _trash: Option<&str>,
@@ -142,19 +191,29 @@ pub trait PimMessageDelete<V> {
 #[allow(async_fn_in_trait)]
 pub trait PimMessageTrash<V>: PimMessageMove<V> {
     /// The id of the mailbox marked as the trash, `None` without one.
-    async fn mailbox_trash(&mut self, _io: Io<V>) -> Result<Option<String>> {
+    async fn mailbox_trash(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+    ) -> Result<Option<String>> {
         Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
     }
 
     /// The id of the mailbox a name, an id or a role stands for.
-    async fn mailbox_resolve(&mut self, _io: Io<V>, _mailbox: &str) -> Result<String> {
+    async fn mailbox_resolve(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        _mailbox: &str,
+    ) -> Result<String> {
         Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
     }
 
     /// Removes the messages of `ids` from the mailbox of id `mailbox`.
     async fn message_expunge(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _mailbox: &str,
         _ids: &[&str],
     ) -> Result<PimMessagesDeleted> {
@@ -164,27 +223,33 @@ pub trait PimMessageTrash<V>: PimMessageMove<V> {
 
 impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
     async fn message_delete(
-        &mut self,
+        &self,
         io: Io<V>,
+        session: &mut Self::Session,
         mailbox: &str,
         ids: &[&str],
         trash: Option<&str>,
     ) -> Result<Option<PimMessagesDeleted>> {
         let trash = match trash {
             Some(trash) => trash.to_string(),
-            None => match self.mailbox_trash(io).await? {
+            None => match self.mailbox_trash(io, session).await? {
                 Some(trash) => trash,
                 None => return Ok(None),
             },
         };
 
-        let mailbox = self.mailbox_resolve(io, mailbox).await?;
-        let trash = self.mailbox_resolve(io, &trash).await?;
+        let mailbox = self.mailbox_resolve(io, session, mailbox).await?;
+        let trash = self.mailbox_resolve(io, session, &trash).await?;
         if mailbox == trash {
-            return self.message_expunge(io, &mailbox, ids).await.map(Some);
+            return self
+                .message_expunge(io, session, &mailbox, ids)
+                .await
+                .map(Some);
         }
 
-        let moved = self.message_move(io, &mailbox, &trash, ids).await?;
+        let moved = self
+            .message_move(io, session, &mailbox, &trash, ids)
+            .await?;
         Ok(Some(PimMessagesDeleted {
             deletion: PimDeletion::Trashed,
             count: moved.count,
@@ -266,7 +331,10 @@ mod tests {
 
     use io_free::{io::Io, vocab};
 
-    use crate::mail::{message::*, search::PimSearchMatch};
+    use crate::{
+        mail::{message::*, search::PimSearchMatch},
+        session::{PimBackend, PimSession},
+    };
 
     vocab! {
         Hand, HandYield, HandOutput {
@@ -276,32 +344,51 @@ mod tests {
 
     const IO: Io<Hand> = Io::new();
 
-    /// A backend whose trash, mailboxes and messages are given, telling
-    /// each write it was asked.
+    /// A backend whose trash is given, its session the writes it was
+    /// asked.
     struct Trash {
         trash: Option<&'static str>,
-        writes: Vec<String>,
     }
+
+    impl PimBackend for Trash {
+        type Session = Writes;
+    }
+
+    /// The writes a backend was asked.
+    #[derive(Default)]
+    struct Writes(Vec<String>);
+
+    impl PimSession for Writes {}
 
     impl PimMessageMove<Hand> for Trash {
         async fn message_move(
-            &mut self,
+            &self,
             _io: Io<Hand>,
+            session: &mut Self::Session,
             from: &str,
             to: &str,
             ids: &[&str],
         ) -> Result<PimMessagesDone> {
-            self.writes.push(format!("move {from} {to}"));
+            session.0.push(format!("move {from} {to}"));
             Ok(pim_messages_found(ids, |id| id != "9"))
         }
     }
 
     impl PimMessageTrash<Hand> for Trash {
-        async fn mailbox_trash(&mut self, _io: Io<Hand>) -> Result<Option<String>> {
+        async fn mailbox_trash(
+            &self,
+            _io: Io<Hand>,
+            _session: &mut Self::Session,
+        ) -> Result<Option<String>> {
             Ok(self.trash.map(String::from))
         }
 
-        async fn mailbox_resolve(&mut self, _io: Io<Hand>, mailbox: &str) -> Result<String> {
+        async fn mailbox_resolve(
+            &self,
+            _io: Io<Hand>,
+            _session: &mut Self::Session,
+            mailbox: &str,
+        ) -> Result<String> {
             Ok(match mailbox {
                 "trash" | "Bin" => String::from("bin-id"),
                 mailbox => format!("{mailbox}-id"),
@@ -309,12 +396,13 @@ mod tests {
         }
 
         async fn message_expunge(
-            &mut self,
+            &self,
             _io: Io<Hand>,
+            session: &mut Self::Session,
             mailbox: &str,
             ids: &[&str],
         ) -> Result<PimMessagesDeleted> {
-            self.writes.push(format!("expunge {mailbox}"));
+            session.0.push(format!("expunge {mailbox}"));
             let count = ids.len();
             let (deletion, errors) = (PimDeletion::Flagged, Vec::new());
             Ok(PimMessagesDeleted {
@@ -339,14 +427,13 @@ mod tests {
         given: Option<&str>,
         mailbox: &str,
     ) -> (Option<(PimDeletion, usize, usize)>, Vec<String>) {
-        let mut backend = Trash {
-            trash,
-            writes: Vec::new(),
-        };
-        let deleted = run(backend.message_delete(IO, mailbox, &["1", "9"], given));
+        let backend = Trash { trash };
+        let mut writes = Writes::default();
+        let ids = ["1", "9"];
+        let deleted = run(backend.message_delete(IO, &mut writes, mailbox, &ids, given));
         let deleted = deleted.unwrap();
         let deleted = deleted.map(|d| (d.deletion, d.count, d.errors.len()));
-        (deleted, backend.writes)
+        (deleted, writes.0)
     }
 
     #[test]

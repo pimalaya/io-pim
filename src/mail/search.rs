@@ -20,6 +20,7 @@ use crate::{
         envelope::{PimAddress, PimEnvelope, PimEnvelopes},
         flag::PimFlag,
     },
+    session::PimBackend,
 };
 
 /// The envelopes of a mailbox the search keeps, unsupported by default:
@@ -28,11 +29,13 @@ use crate::{
 /// an id or a role, as the backend reads it; `attachment` is read as
 /// [`PimEnvelopeList`](crate::mail::envelope::PimEnvelopeList) reads it.
 #[allow(async_fn_in_trait)]
-pub trait PimEnvelopeSearch<V> {
+pub trait PimEnvelopeSearch<V>: PimBackend {
     /// Searches a page of envelopes.
+    #[allow(clippy::too_many_arguments)]
     async fn envelope_search(
-        &mut self,
+        &self,
         _io: Io<V>,
+        _session: &mut Self::Session,
         _mailbox: &str,
         _search: &PimSearch<'_>,
         _page: u32,
