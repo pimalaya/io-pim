@@ -1,11 +1,12 @@
 //! # Search
 //!
-//! The envelope search capability, [`PimEnvelopeSearch`], the search it
-//! reads, [`PimSearch`]: a filter, [`PimSearchFilter`], an order,
-//! [`PimSearchSort`]; the request a binding holding raw messages asks the
-//! host to tell a hit, [`PimSearchMatch`]; the refusal of a clause a
-//! backend cannot search, [`pim_search_unsupported`], and the order a
-//! binding sorting envelopes itself keeps, [`pim_envelopes_sort`].
+//! The envelope search capability, [`PimEnvelopeSearch`], its params,
+//! [`PimEnvelopeSearchParams`], the search they carry, [`PimSearch`]: a
+//! filter, [`PimSearchFilter`], an order, [`PimSearchSort`]; the request
+//! a binding holding raw messages asks the host to tell a hit,
+//! [`PimSearchMatch`]; the refusal of a clause a backend cannot search,
+//! [`pim_search_unsupported`], and the order a binding sorting envelopes
+//! itself keeps, [`pim_envelopes_sort`].
 
 use core::{cmp::Reverse, fmt};
 
@@ -23,33 +24,46 @@ use crate::{
     session::PimBackend,
 };
 
-/// The envelopes of a mailbox the search keeps, unsupported by default:
-/// page `page`, from 1, of `size` envelopes, every one without a size,
-/// in the order of the search, else the backend's. The mailbox is a name,
-/// an id or a role, as the backend reads it; `attachment` is read as
-/// [`PimEnvelopeList`](crate::mail::envelope::PimEnvelopeList) reads it.
+/// The envelopes of a mailbox the search keeps, in the order of the
+/// search, else the backend's, unsupported by default.
 #[allow(async_fn_in_trait)]
 pub trait PimEnvelopeSearch<V>: PimBackend {
     /// Searches a page of envelopes.
-    #[allow(clippy::too_many_arguments)]
     async fn envelope_search(
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _mailbox: &str,
-        _search: &PimSearch<'_>,
-        _page: u32,
-        _size: Option<u32>,
-        _attachment: bool,
+        _params: &PimEnvelopeSearchParams<'_>,
     ) -> Result<PimEnvelopes> {
         Err(PimError::new(PimErrorCode::Unsupported, "envelope search"))
     }
+}
+
+/// What an envelope search asks: the envelopes of `mailbox` `search`
+/// keeps, page `page`, from 1, of `size` envelopes, every one without a
+/// size.
+#[derive(Clone, Copy, Debug)]
+pub struct PimEnvelopeSearchParams<'a> {
+    /// The mailbox: a name, an id or a role, as the backend reads it.
+    pub mailbox: &'a str,
+    /// The search.
+    pub search: &'a PimSearch<'a>,
+    /// The page, from 1.
+    pub page: u32,
+    /// The envelopes per page, every one without a size.
+    pub size: Option<u32>,
+    /// Whether each envelope tells if its message holds an attachment,
+    /// read as [`PimEnvelopeListParams`] reads it.
+    ///
+    /// [`PimEnvelopeListParams`]: crate::mail::envelope::PimEnvelopeListParams
+    pub attachment: bool,
 }
 
 /// A search: the filter a server search translates, every message
 /// without one; the order, the backend's own without one. A backend
 /// reading raw messages asks the host instead, through
 /// [`PimSearchMatch`].
+#[derive(Debug)]
 pub struct PimSearch<'a> {
     /// The filter.
     pub filter: Option<&'a PimSearchFilter>,
@@ -81,6 +95,7 @@ impl Route for PimSearchMatch {
 
 /// The conditions a mail server searches, joined by three operators. A
 /// date reads the `Date:` header, the sent-at.
+#[derive(Debug)]
 pub enum PimSearchFilter {
     /// Both conditions.
     And(Box<PimSearchFilter>, Box<PimSearchFilter>),
@@ -123,6 +138,7 @@ pub enum PimSearchFilter {
 }
 
 /// The text of a condition: a word, a prefix or a phrase.
+#[derive(Debug)]
 pub struct PimSearchText {
     /// The text, without quotes or wildcard.
     pub text: String,
@@ -133,6 +149,7 @@ pub struct PimSearchText {
 }
 
 /// An order: a key and its direction.
+#[derive(Debug)]
 pub struct PimSearchSort {
     /// The key.
     pub key: PimSearchSortKey,
@@ -142,7 +159,7 @@ pub struct PimSearchSort {
 
 /// What envelopes sort by, as an IMAP server reads it (RFC 5256 section
 /// 3).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PimSearchSortKey {
     /// The `Date:` header.
     Date,

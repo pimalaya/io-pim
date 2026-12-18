@@ -1,7 +1,9 @@
 //! # Vacation
 //!
 //! The auto-reply capabilities: its reading, [`PimVacationGet`], and its
-//! change, [`PimVacationSet`], on the account rather than on a mailbox;
+//! change, [`PimVacationSet`], on the account rather than on a mailbox,
+//! each taking its params ([`PimVacationGetParams`],
+//! [`PimVacationSetParams`]) and answering [`PimVacation`];
 //! [`pim_vacation_date`] writes a date as [`PimVacation`] carries it.
 
 use alloc::string::String;
@@ -18,12 +20,22 @@ use crate::{
 #[allow(async_fn_in_trait)]
 pub trait PimVacationGet<V>: PimBackend {
     /// Reads the auto-reply.
-    async fn vacation_get(&self, _io: Io<V>, _session: &mut Self::Session) -> Result<PimVacation> {
+    async fn vacation_get(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        _params: &PimVacationGetParams,
+    ) -> Result<PimVacation> {
         Err(PimError::new(PimErrorCode::Unsupported, "vacation get"))
     }
 }
 
-/// The change of what `patch` names of the auto-reply, unsupported by
+/// What a reading of the auto-reply asks: nothing, the auto-reply being
+/// the account's.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PimVacationGetParams;
+
+/// The change of what the patch names of the auto-reply, unsupported by
 /// default: the auto-reply as it then stands.
 #[allow(async_fn_in_trait)]
 pub trait PimVacationSet<V>: PimBackend {
@@ -32,10 +44,17 @@ pub trait PimVacationSet<V>: PimBackend {
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-        _patch: PimVacationPatch,
+        _params: &PimVacationSetParams<'_>,
     ) -> Result<PimVacation> {
         Err(PimError::new(PimErrorCode::Unsupported, "vacation set"))
     }
+}
+
+/// What a change of the auto-reply asks: `patch` applied.
+#[derive(Clone, Copy, Debug)]
+pub struct PimVacationSetParams<'a> {
+    /// What changes.
+    pub patch: &'a PimVacationPatch,
 }
 
 /// The auto-reply of an account, off with nothing set by default.
@@ -58,7 +77,7 @@ pub struct PimVacation {
 
 /// What a change of the auto-reply names: a field `None` is kept,
 /// `Some(None)` cleared.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct PimVacationPatch {
     /// Whether it answers.
     pub enabled: Option<bool>,
