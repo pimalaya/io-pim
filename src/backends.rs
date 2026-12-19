@@ -10,7 +10,7 @@ use core::fmt;
 
 use crate::{
     capability::PimCapability,
-    endpoint::PimSupports,
+    endpoint::{PimMemo, PimSupports},
     error::{PimError, PimErrorCode, Result},
 };
 
@@ -41,6 +41,7 @@ impl From<String> for BackendId {
 pub struct PimBackends<B> {
     entries: Vec<(BackendId, B)>,
     overrides: Vec<(PimCapability, BackendId)>,
+    memo: PimMemo,
 }
 
 impl<B> Default for PimBackends<B> {
@@ -55,6 +56,7 @@ impl<B> PimBackends<B> {
         Self {
             entries: Vec::new(),
             overrides: Vec::new(),
+            memo: PimMemo::new(),
         }
     }
 
@@ -108,6 +110,17 @@ impl<B> PimBackends<B> {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// The secrets resolved by command, shared by the backends.
+    pub fn memo(&self) -> &PimMemo {
+        &self.memo
+    }
+
+    /// The secrets resolved by command, mutably: for a caller lending them
+    /// to an endpoint of its own, or keeping them across clients.
+    pub fn memo_mut(&mut self) -> &mut PimMemo {
+        &mut self.memo
+    }
 }
 
 impl<B: PimSupports> PimBackends<B> {
@@ -137,16 +150,17 @@ impl<B: PimSupports> PimBackends<B> {
     }
 
     /// The backend running a capability served by one of `capabilities`,
-    /// as [`Self::position`] finds it.
-    pub fn route(&mut self, capabilities: &[PimCapability]) -> Result<&mut B> {
+    /// as [`Self::position`] finds it, with the secrets to lend it.
+    pub fn route(&mut self, capabilities: &[PimCapability]) -> Result<(&mut B, &mut PimMemo)> {
         let position = self.position(capabilities)?;
-        Ok(&mut self.entries[position].1)
+        Ok((&mut self.entries[position].1, &mut self.memo))
     }
 
-    /// The backend at `position`, as [`Self::position`] gives it.
-    pub fn at(&mut self, position: usize) -> Option<&mut B> {
+    /// The backend at `position`, as [`Self::position`] gives it, with the
+    /// secrets to lend it.
+    pub fn at(&mut self, position: usize) -> Option<(&mut B, &mut PimMemo)> {
         let entry = self.entries.get_mut(position);
-        entry.map(|(_, backend)| backend)
+        entry.map(|(_, backend)| (backend, &mut self.memo))
     }
 
     /// The id of the backend running `capability`.
@@ -224,13 +238,14 @@ macro_rules! pim_backend {
             fn open(
                 &mut self,
                 io: ::io_free::io::Io<V>,
+                memo: &mut $crate::endpoint::PimMemo,
             ) -> impl ::core::future::Future<Output = $crate::error::Result<()>> + Send {
                 async move {
                     match self {
                         $(
                             $(#[$vattr])*
                             Self::$variant(backend) => {
-                                $crate::endpoint::PimEndpointSession::open(backend, io).await
+                                $crate::endpoint::PimEndpointSession::open(backend, io, memo).await
                             }
                         )*
                     }
@@ -277,12 +292,16 @@ macro_rules! pim_backend {
             $($ty: $crate::endpoint::PimEndpointSessionLocal<V>,)*
         {
             #[allow(unused_doc_comments)]
-            async fn open(&mut self, io: ::io_free::io::Io<V>) -> $crate::error::Result<()> {
+            async fn open(
+                &mut self,
+                io: ::io_free::io::Io<V>,
+                memo: &mut $crate::endpoint::PimMemo,
+            ) -> $crate::error::Result<()> {
                 match self {
                     $(
                         $(#[$vattr])*
                         Self::$variant(backend) => {
-                            $crate::endpoint::PimEndpointSessionLocal::open(backend, io).await
+                            $crate::endpoint::PimEndpointSessionLocal::open(backend, io, memo).await
                         }
                     )*
                 }
@@ -352,6 +371,7 @@ macro_rules! __pim_delegate_one {
             fn $method(
                 &mut self,
                 io: ::io_free::io::Io<V>,
+                memo: &mut $crate::endpoint::PimMemo,
                 params: &$params,
             ) -> impl ::core::future::Future<Output = $crate::error::Result<$out>> + Send {
                 async move {
@@ -359,7 +379,7 @@ macro_rules! __pim_delegate_one {
                         $(
                             $(#[$vattr])*
                             Self::$variant(backend) => {
-                                $crate::endpoint::$ep::$method(backend, io, params).await
+                                $crate::endpoint::$ep::$method(backend, io, memo, params).await
                             }
                         )*
                     }
@@ -375,13 +395,14 @@ macro_rules! __pim_delegate_one {
             async fn $method(
                 &mut self,
                 io: ::io_free::io::Io<V>,
+                memo: &mut $crate::endpoint::PimMemo,
                 params: &$params,
             ) -> $crate::error::Result<$out> {
                 match self {
                     $(
                         $(#[$vattr])*
                         Self::$variant(backend) => {
-                            $crate::endpoint::$epl::$method(backend, io, params).await
+                            $crate::endpoint::$epl::$method(backend, io, memo, params).await
                         }
                     )*
                 }

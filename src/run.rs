@@ -81,8 +81,8 @@ macro_rules! __pim_run_traits {
                     B: PimSupports + $crate::endpoint::$epl<Self::Vocab>,
                 {
                     let route = [$(PimCapability::$route),+];
-                    let backend = backends.route(&route)?;
-                    self.run(|io| $crate::endpoint::$epl::$method(backend, io, params))
+                    let (backend, memo) = backends.route(&route)?;
+                    self.run(|io| $crate::endpoint::$epl::$method(backend, io, memo, params))
                 }
             )*
 
@@ -102,21 +102,21 @@ macro_rules! __pim_run_traits {
             {
                 let (sender, storage) = send_positions(backends, copy.is_some())?;
                 let params = PimSubmitParams { message };
-                let Some(backend) = backends.at(sender) else {
+                let Some((backend, memo)) = backends.at(sender) else {
                     return Err(PimError::new(PimErrorCode::Unsupported, PimCapability::Submit));
                 };
-                let sent = self.run(|io| PimEndpointSubmitLocal::submit(backend, io, &params))?;
+                let sent = self.run(|io| PimEndpointSubmitLocal::submit(backend, io, memo, &params))?;
 
                 let (Some(add), Some(storage)) = (copy, storage) else {
                     return Ok(PimSent::Sent);
                 };
 
                 let params = PimMessageFileParams { add, sent: &sent };
-                let Some(backend) = backends.at(storage) else {
+                let Some((backend, memo)) = backends.at(storage) else {
                     return Ok(PimSent::Sent);
                 };
                 let filed = self.run(|io| {
-                    PimEndpointMessageFileLocal::message_file(backend, io, &params)
+                    PimEndpointMessageFileLocal::message_file(backend, io, memo, &params)
                 });
 
                 match filed {
@@ -135,8 +135,8 @@ macro_rules! __pim_run_traits {
             where
                 B: PimSupports + PimEndpointSessionLocal<Self::Vocab>,
             {
-                let backend = backends.route(capabilities)?;
-                self.run(|io| PimEndpointSessionLocal::open(backend, io))
+                let (backend, memo) = backends.route(capabilities)?;
+                self.run(|io| PimEndpointSessionLocal::open(backend, io, memo))
             }
 
             /// Closes every session kept, the first failure given back
@@ -187,8 +187,8 @@ macro_rules! __pim_run_traits {
                 {
                     async move {
                         let route = [$(PimCapability::$route),+];
-                        let backend = backends.route(&route)?;
-                        self.run(|io| $crate::endpoint::$ep::$method(backend, io, params)).await
+                        let (backend, memo) = backends.route(&route)?;
+                        self.run(|io| $crate::endpoint::$ep::$method(backend, io, memo, params)).await
                     }
                 }
             )*
@@ -209,10 +209,10 @@ macro_rules! __pim_run_traits {
                 async move {
                     let (sender, storage) = send_positions(backends, copy.is_some())?;
                     let params = PimSubmitParams { message };
-                    let Some(backend) = backends.at(sender) else {
+                    let Some((backend, memo)) = backends.at(sender) else {
                         return Err(PimError::new(PimErrorCode::Unsupported, PimCapability::Submit));
                     };
-                    let sent = self.run(|io| PimEndpointSubmit::submit(backend, io, &params));
+                    let sent = self.run(|io| PimEndpointSubmit::submit(backend, io, memo, &params));
                     let sent = sent.await?;
 
                     let (Some(add), Some(storage)) = (copy, storage) else {
@@ -220,11 +220,11 @@ macro_rules! __pim_run_traits {
                     };
 
                     let params = PimMessageFileParams { add, sent: &sent };
-                    let Some(backend) = backends.at(storage) else {
+                    let Some((backend, memo)) = backends.at(storage) else {
                         return Ok(PimSent::Sent);
                     };
                     let filed = self.run(|io| {
-                        PimEndpointMessageFile::message_file(backend, io, &params)
+                        PimEndpointMessageFile::message_file(backend, io, memo, &params)
                     });
 
                     match filed.await {
@@ -245,8 +245,8 @@ macro_rules! __pim_run_traits {
                 B: PimSupports + PimEndpointSession<Self::Vocab>,
             {
                 async move {
-                    let backend = backends.route(capabilities)?;
-                    self.run(|io| PimEndpointSession::open(backend, io)).await
+                    let (backend, memo) = backends.route(capabilities)?;
+                    self.run(|io| PimEndpointSession::open(backend, io, memo)).await
                 }
             }
 

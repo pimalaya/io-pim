@@ -2,17 +2,20 @@
 //!
 //! A binding's configuration with what the caller keeps beside it
 //! ([`PimEndpoint`]): the session, opened on the first call and kept
-//! across the next ones, and the secret, a pimalaya-config
-//! [`Secret`] resolved once and forgotten when the server refuses it. An endpoint runs each capability through a trait of its
-//! own taking `&mut self` (such as [`PimEndpointEnvelopeList`]), in two
-//! variants like the capabilities, which an enum of endpoints delegates
-//! ([`pim_backend!`](crate::pim_backend)).
+//! across the next ones, and the source of its secret, a pimalaya-config
+//! [`Secret`]. A command's output is kept in a [`PimMemo`] the caller
+//! lends, shared by every endpoint of an account and forgotten when a
+//! server refuses it. An endpoint runs each capability through a trait of
+//! its own taking `&mut self` (such as [`PimEndpointEnvelopeList`]), in
+//! two variants like the capabilities, which an enum of endpoints
+//! delegates ([`pim_backend!`](crate::pim_backend)).
 
+use alloc::collections::BTreeMap;
 use core::mem;
 
 use io_free::{io::Io, vocab::Yields};
 use io_process::ProcessExec;
-use pimalaya_config::secret::Secret;
+use pimalaya_config::{command::CommandConfig, secret::Secret};
 use secrecy::SecretString;
 
 use crate::{
@@ -36,11 +39,47 @@ use crate::{
     session::{PimBackend, PimSession, PimSessionOpen, PimSessionOpenLocal},
 };
 
-/// A binding's configuration, its secret, and the session and password
+/// The passwords printed by secret commands, by command: resolved once for
+/// every endpoint naming the same command, and forgotten when a server
+/// refuses one.
+pub type PimMemo = BTreeMap<CommandConfig, SecretString>;
+
+/// Resolves `secret`: a raw one as is, a command's output read from `memo`,
+/// or run through the host and kept there; a command failing fails coded
+/// [`Secret`](PimErrorCode::Secret).
+pub async fn pim_secret_resolve<V: Yields<ProcessExec>>(
+    io: Io<V>,
+    memo: &mut PimMemo,
+    secret: &Secret,
+) -> Result<SecretString> {
+    let command = match secret {
+        Secret::Raw(password) => return Ok(password.clone()),
+        Secret::Command(command) => command,
+    };
+
+    if let Some(password) = memo.get(command) {
+        return Ok(password.clone());
+    }
+
+    let resolved = secret.resolve(io).await;
+    let resolved = resolved.map_err(|err| PimError::new(PimErrorCode::Secret, err))?;
+    memo.insert(command.clone(), resolved.clone());
+    Ok(resolved)
+}
+
+/// Forgets the output of `secret`'s command, a server having refused it,
+/// so that the next resolution runs it again.
+pub fn pim_secret_forget(memo: &mut PimMemo, secret: &Secret) {
+    if let Secret::Command(command) = secret {
+        memo.remove(command);
+    }
+}
+
+/// A binding's configuration, the source of its secret, and the session
 /// kept between calls.
 ///
-/// A call opens the session when none is kept, the secret resolved once
-/// and kept unless the server refused it. The session is kept after a
+/// A call opens the session when none is kept, a command secret read from
+/// the [`PimMemo`] lent, or run and kept there. The session is kept after a
 /// call unless the call failed, the session is lost or the binding keeps
 /// none ([`PimBackend::KEEP`]): it is then closed. A session is marked in
 /// use during a call, so a call dropped half-way (an interrupted command,
@@ -54,7 +93,6 @@ pub struct PimEndpoint<C: PimBackend> {
     pub secret: Option<Secret>,
     session: Option<C::Session>,
     in_use: bool,
-    password: Option<SecretString>,
 }
 
 impl<C: PimBackend> PimEndpoint<C> {
@@ -65,7 +103,6 @@ impl<C: PimBackend> PimEndpoint<C> {
             secret,
             session: None,
             in_use: false,
-            password: None,
         }
     }
 
@@ -84,12 +121,6 @@ impl<C: PimBackend> PimEndpoint<C> {
     pub fn session_mut(&mut self) -> Option<&mut C::Session> {
         self.session.as_mut()
     }
-
-    /// Forgets the password resolved, the next session resolving the
-    /// secret again.
-    pub fn forget_secret(&mut self) {
-        self.password = None;
-    }
 }
 
 /// The error of a session gone between its opening and its use, which
@@ -101,7 +132,7 @@ fn session_gone() -> PimError {
 macro_rules! endpoint_session {
     ($open:ident, $ready:ident, $settle:ident, $session_open:ident, $drop:ident) => {
         impl<C: PimBackend> PimEndpoint<C> {
-            async fn $ready<V>(&mut self, io: Io<V>) -> Result<()>
+            async fn $ready<V>(&mut self, io: Io<V>, memo: &mut PimMemo) -> Result<()>
             where
                 V: Yields<ProcessExec>,
                 C: $open<V>,
@@ -111,7 +142,7 @@ macro_rules! endpoint_session {
                 }
 
                 if self.session.is_none() {
-                    let session = self.$session_open(io).await?;
+                    let session = self.$session_open(io, memo).await?;
                     self.session = Some(session);
                 }
 
@@ -130,27 +161,26 @@ macro_rules! endpoint_session {
                 }
             }
 
-            async fn $session_open<V>(&mut self, io: Io<V>) -> Result<C::Session>
+            async fn $session_open<V>(
+                &mut self,
+                io: Io<V>,
+                memo: &mut PimMemo,
+            ) -> Result<C::Session>
             where
                 V: Yields<ProcessExec>,
                 C: $open<V>,
             {
-                let password = match (self.password.take(), &self.secret) {
-                    (Some(password), _) => Some(password),
-                    (None, None) => None,
-                    (None, Some(secret)) => {
-                        let resolved = secret.resolve(io).await;
-                        let resolved = resolved.map_err(|err| PimError::new(PimErrorCode::Secret, err));
-                        Some(resolved?)
-                    }
+                let password = match &self.secret {
+                    Some(secret) => Some(pim_secret_resolve(io, memo, secret).await?),
+                    None => None,
                 };
 
-                let session = <C as $open<V>>::session_open(&self.config, io, password.clone());
+                let session = <C as $open<V>>::session_open(&self.config, io, password);
                 let session = session.await;
 
                 let refused = matches!(&session, Err(err) if matches!(err.code, PimErrorCode::Secret));
-                if !refused {
-                    self.password = password;
+                if let (true, Some(secret)) = (refused, &self.secret) {
+                    pim_secret_forget(memo, secret);
                 }
 
                 session
@@ -197,7 +227,7 @@ impl<C: PimBackend + PimCapabilities> PimSupports for PimEndpoint<C> {
 pub trait PimEndpointSession<V>: Send {
     /// Opens the session when none is kept, as a call would, and closes it
     /// again for a binding keeping none.
-    fn open(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> + Send;
+    fn open(&mut self, io: Io<V>, memo: &mut PimMemo) -> impl Future<Output = Result<()>> + Send;
 
     /// Closes the session kept, if any.
     fn close(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> + Send;
@@ -210,7 +240,7 @@ pub trait PimEndpointSession<V>: Send {
 #[allow(async_fn_in_trait)]
 pub trait PimEndpointSessionLocal<V> {
     /// Opens the session when none is kept, as a call would.
-    async fn open(&mut self, io: Io<V>) -> Result<()>;
+    async fn open(&mut self, io: Io<V>, memo: &mut PimMemo) -> Result<()>;
 
     /// Closes the session kept, if any.
     async fn close(&mut self, io: Io<V>) -> Result<()>;
@@ -222,9 +252,13 @@ pub trait PimEndpointSessionLocal<V> {
 macro_rules! endpoint_session_impl {
     ($trait:ident, $open:ident, $ready:ident, $settle:ident, $drop:ident, $($send:tt)*) => {
         impl<V: Yields<ProcessExec>, C: $open<V>> $trait<V> for PimEndpoint<C> {
-            fn open(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> $($send)* {
+            fn open(
+                &mut self,
+                io: Io<V>,
+                memo: &mut PimMemo,
+            ) -> impl Future<Output = Result<()>> $($send)* {
                 async move {
-                    self.$ready(io).await?;
+                    self.$ready(io, memo).await?;
                     self.$settle(io, true).await;
                     Ok(())
                 }
@@ -301,6 +335,7 @@ macro_rules! __pim_endpoint_traits {
                 fn $method(
                     &mut self,
                     io: Io<V>,
+                    memo: &mut $crate::endpoint::PimMemo,
                     params: &$params,
                 ) -> impl Future<Output = Result<$out>> + Send;
             }
@@ -312,7 +347,12 @@ macro_rules! __pim_endpoint_traits {
             #[allow(async_fn_in_trait)]
             pub trait $epl<V> {
                 #[doc = concat!("Runs `", stringify!($capl), "`.")]
-                async fn $method(&mut self, io: Io<V>, params: &$params) -> Result<$out>;
+                async fn $method(
+                    &mut self,
+                    io: Io<V>,
+                    memo: &mut $crate::endpoint::PimMemo,
+                    params: &$params,
+                ) -> Result<$out>;
             }
 
             impl<V, C> $ep<V> for PimEndpoint<C>
@@ -323,10 +363,11 @@ macro_rules! __pim_endpoint_traits {
                 fn $method(
                     &mut self,
                     io: Io<V>,
+                    memo: &mut $crate::endpoint::PimMemo,
                     params: &$params,
                 ) -> impl Future<Output = Result<$out>> + Send {
                     async move {
-                        self.ready(io).await?;
+                        self.ready(io, memo).await?;
                         let output = match &mut self.session {
                             Some(session) => {
                                 <C as $cap<V>>::$method(&self.config, io, session, params).await
@@ -344,8 +385,13 @@ macro_rules! __pim_endpoint_traits {
                 V: Yields<ProcessExec>,
                 C: PimSessionOpenLocal<V> + $capl<V>,
             {
-                async fn $method(&mut self, io: Io<V>, params: &$params) -> Result<$out> {
-                    self.ready_local(io).await?;
+                async fn $method(
+                    &mut self,
+                    io: Io<V>,
+                    memo: &mut $crate::endpoint::PimMemo,
+                    params: &$params,
+                ) -> Result<$out> {
+                    self.ready_local(io, memo).await?;
                     let output = match &mut self.session {
                         Some(session) => {
                             <C as $capl<V>>::$method(&self.config, io, session, params).await
@@ -425,7 +471,9 @@ mod tests {
 
     use crate::{
         capability::{PimCapabilities, PimCapability, PimSupport},
-        endpoint::{PimEndpoint, PimEndpointEnvelopeList, PimEndpointSession, PimSupports},
+        endpoint::{
+            PimEndpoint, PimEndpointEnvelopeList, PimEndpointSession, PimMemo, PimSupports,
+        },
         error::{PimError, PimErrorCode, Result},
         mail::envelope::{PimEnvelopeList, PimEnvelopeListParams, PimEnvelopes},
         session::{PimBackend, PimSession, PimSessionOpen},
@@ -517,10 +565,11 @@ mod tests {
     /// and the commands run.
     fn list<const KEEP: bool>(
         endpoint: &mut PimEndpoint<Fake<KEEP>>,
+        memo: &mut PimMemo,
         stdout: &str,
         stop: usize,
     ) -> (Option<Result<PimEnvelopes>>, usize) {
-        let call = PimEndpointEnvelopeList::envelope_list(endpoint, IO, &PARAMS);
+        let call = PimEndpointEnvelopeList::envelope_list(endpoint, IO, memo, &PARAMS);
         let call = pin!(call);
         let mut buffer = ReadBufferNone::default();
         let mut pump = Pump::<Hand, _, _>::new(call, &mut buffer);
@@ -558,11 +607,12 @@ mod tests {
 
     #[test]
     fn two_calls_run_on_one_session_the_secret_resolved_once() {
+        let mut memo = PimMemo::new();
         let mut endpoint = endpoint(Fake::<true>::default());
-        let (listed, commands) = list(&mut endpoint, "good\n", usize::MAX);
+        let (listed, commands) = list(&mut endpoint, &mut memo, "good\n", usize::MAX);
         assert!(listed.unwrap().is_ok());
         assert_eq!(1, commands);
-        let (listed, commands) = list(&mut endpoint, "good\n", usize::MAX);
+        let (listed, commands) = list(&mut endpoint, &mut memo, "good\n", usize::MAX);
         assert!(listed.unwrap().is_ok());
         assert_eq!(0, commands);
         assert_eq!((1, 0), counts(&endpoint));
@@ -570,59 +620,90 @@ mod tests {
 
     #[test]
     fn a_refused_secret_is_resolved_again_at_the_next_call() {
+        let mut memo = PimMemo::new();
         let mut endpoint = endpoint(Fake::<true>::default());
-        let (listed, commands) = list(&mut endpoint, "bad", usize::MAX);
+        let (listed, commands) = list(&mut endpoint, &mut memo, "bad", usize::MAX);
         let refused = listed.unwrap();
         assert!(matches!(refused, Err(err) if matches!(err.code, PimErrorCode::Secret)));
         assert_eq!(1, commands);
-        let (listed, commands) = list(&mut endpoint, "good", usize::MAX);
+        let (listed, commands) = list(&mut endpoint, &mut memo, "good", usize::MAX);
         assert!(listed.unwrap().is_ok());
         assert_eq!(1, commands);
     }
 
     #[test]
     fn a_failed_call_closes_its_session_and_keeps_the_secret() {
+        let mut memo = PimMemo::new();
         let fake = Fake::<true> {
             fail: true,
             ..Fake::default()
         };
         let mut endpoint = endpoint(fake);
-        let (listed, _) = list(&mut endpoint, "good", usize::MAX);
+        let (listed, _) = list(&mut endpoint, &mut memo, "good", usize::MAX);
         assert!(listed.unwrap().is_err());
         assert!(!endpoint.is_open());
-        let (_, commands) = list(&mut endpoint, "good", usize::MAX);
+        let (_, commands) = list(&mut endpoint, &mut memo, "good", usize::MAX);
         assert_eq!(0, commands);
         assert_eq!((2, 2), counts(&endpoint));
     }
 
     #[test]
     fn a_binding_keeping_no_session_closes_it_after_each_call() {
+        let mut memo = PimMemo::new();
         let mut endpoint = endpoint(Fake::<false>::default());
-        list(&mut endpoint, "good", usize::MAX);
-        list(&mut endpoint, "good", usize::MAX);
+        list(&mut endpoint, &mut memo, "good", usize::MAX);
+        list(&mut endpoint, &mut memo, "good", usize::MAX);
         assert!(!endpoint.is_open());
         assert_eq!((2, 2), counts(&endpoint));
     }
 
     #[test]
     fn a_call_dropped_half_way_closes_its_session_at_the_next() {
+        let mut memo = PimMemo::new();
         let fake = Fake::<true> {
             ask: true,
             ..Fake::default()
         };
         let mut endpoint = endpoint(fake);
-        let (listed, _) = list(&mut endpoint, "good", 1);
+        let (listed, _) = list(&mut endpoint, &mut memo, "good", 1);
         assert!(listed.is_none());
         assert!(endpoint.is_open());
-        let (listed, _) = list(&mut endpoint, "good", usize::MAX);
+        let (listed, _) = list(&mut endpoint, &mut memo, "good", usize::MAX);
         assert!(listed.unwrap().is_ok());
         assert_eq!((2, 1), counts(&endpoint));
     }
 
     #[test]
+    fn endpoints_sharing_a_command_run_it_once() {
+        let mut memo = PimMemo::new();
+        let mut first = endpoint(Fake::<true>::default());
+        let mut second = endpoint(Fake::<true>::default());
+        let (listed, commands) = list(&mut first, &mut memo, "good", usize::MAX);
+        assert!(listed.unwrap().is_ok());
+        assert_eq!(1, commands);
+        let (listed, commands) = list(&mut second, &mut memo, "good", usize::MAX);
+        assert!(listed.unwrap().is_ok());
+        assert_eq!(0, commands);
+    }
+
+    #[test]
+    fn a_refused_secret_is_forgotten_for_every_endpoint_sharing_it() {
+        let mut memo = PimMemo::new();
+        let mut first = endpoint(Fake::<true>::default());
+        let mut second = endpoint(Fake::<true>::default());
+        let (listed, _) = list(&mut first, &mut memo, "bad", usize::MAX);
+        assert!(listed.unwrap().is_err());
+        assert!(memo.is_empty());
+        let (listed, commands) = list(&mut second, &mut memo, "good", usize::MAX);
+        assert!(listed.unwrap().is_ok());
+        assert_eq!(1, commands);
+    }
+
+    #[test]
     fn closing_an_endpoint_closes_its_session_once() {
+        let mut memo = PimMemo::new();
         let mut endpoint = endpoint(Fake::<true>::default());
-        list(&mut endpoint, "good", usize::MAX);
+        list(&mut endpoint, &mut memo, "good", usize::MAX);
         {
             let closing = pin!(PimEndpointSession::close(&mut endpoint, IO));
             let mut buffer = ReadBufferNone::default();
