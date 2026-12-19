@@ -3,14 +3,18 @@ cairn: tasks
 change: endpoints-by-delegation
 ---
 
-- [x] Sandbox, six layers held against the local Stalwart (himalaya-sandbox 0b9811a to f99e585, 2026-12-19)
-- [ ] Owner answers the ten open points; the-account-layer superseded in part
-- [ ] io-pim: `PimEndpoint`, capability list macro, `PimRun`, secret sources, `MessageFile`, `KEEP`, in-use mark, `supports(&self)`
-- [ ] io-pim-macros: `#[derive(Pim)]` calling io-pim's delegation macro
-- [ ] io-pim tests: coroutines by hand, Stalwart integration (send with copy, two calls on one session, command secret)
-- [ ] Bindings: io-smtp `KEEP`, `MessageFile` declarations, io-maildir support from the configuration
-- [ ] Himalaya on the new shape, pimdir variant, raw endpoints
-- [ ] Himalaya gate: v3 parity local, HTTP, Stalwart; tests; clippy sets
+- [x] Sandbox, layers held against a local Stalwart (himalaya-sandbox 0b9811a to f99e585, 2026-12-19)
+- [x] Sandbox, a pool of clients on threads and on tokio tasks (5e0adfc, b895926, 2026-12-19)
+- [x] Rulings of 2026-12-19: backends apart from accounts, override or first declaring, generated enum, client and pool, two trait variants
+- [ ] Owner answers the eleven open points; the-account-layer superseded in part
+- [ ] io-pim: capability list macro (two variants, endpoint traits, run methods, delegation)
+- [ ] io-pim: `PimEndpoint`, secret source, `PimBackends` with overrides, send composition
+- [ ] io-pim: `PimClient`, `PimPool` behind `std`, `MessageFile`, `KEEP`, in-use mark, `supports(&self)`
+- [ ] io-pim tests: coroutines by hand; Stalwart integration (one session for two calls, command secret once, send with copy, pool on threads, pool on tokio)
+- [ ] Bindings: the seven against the new io-pim; io-smtp `KEEP`; `MessageFile` declarations; io-maildir support from the configuration
+- [ ] Aggregation crate: `Backend`, `BackendKind`, delegation, feature matrix, routing test
+- [ ] Himalaya: `HimalayaBackend` with pimdir, v3 TOML mapping, commands, raw clients, glue deleted
+- [ ] Himalaya gate: Stalwart parity container recreated; v3 parity local, HTTP, Stalwart; tests; clippy sets
 - [ ] io-pim-account retired, the-account-layer closed
+- [ ] CHANGELOGs, specs folded, logs written in every repository moved
 - [ ] Git grant: push, pins and relock in one go
-- [ ] Specs folded, logs written in every repository moved
