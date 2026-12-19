@@ -280,7 +280,11 @@ macro_rules! endpoint_session_impl {
 }
 
 endpoint_session_impl!(PimEndpointSession, PimSessionOpen, drop_session, + Send);
-endpoint_session_impl!(PimEndpointSessionLocal, PimSessionOpenLocal, drop_session_local,);
+endpoint_session_impl!(
+    PimEndpointSessionLocal,
+    PimSessionOpenLocal,
+    drop_session_local,
+);
 
 /// Declares, for each capability of the list, the endpoint trait in its
 /// two variants and their impls on [`PimEndpoint`].
@@ -407,7 +411,6 @@ impl<V> PimFlagWrite<V> for PimNone {}
 impl<V> PimVacationGet<V> for PimNone {}
 impl<V> PimVacationSet<V> for PimNone {}
 
-
 #[cfg(test)]
 mod tests {
     use core::{
@@ -497,7 +500,11 @@ mod tests {
         ) -> Result<PimEnvelopes> {
             if self.ask {
                 let argv = vec![String::from("true")];
-                io.exec(ProcessCommand { argv, stdin: vec![] }).await;
+                io.exec(ProcessCommand {
+                    argv,
+                    stdin: vec![],
+                })
+                .await;
             }
 
             match self.fail {

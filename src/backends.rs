@@ -72,7 +72,11 @@ impl<B> PimBackends<B> {
     /// or not.
     pub fn set_override(&mut self, capability: PimCapability, id: impl Into<BackendId>) {
         let id = id.into();
-        match self.overrides.iter_mut().find(|(known, _)| *known == capability) {
+        match self
+            .overrides
+            .iter_mut()
+            .find(|(known, _)| *known == capability)
+        {
             Some((_, known)) => *known = id,
             None => self.overrides.push((capability, id)),
         }
@@ -389,7 +393,10 @@ mod tests {
     #[test]
     fn a_capability_runs_on_the_first_backend_serving_it() {
         let backends = backends();
-        assert_eq!(0, backends.position(&[PimCapability::EnvelopeList]).unwrap());
+        assert_eq!(
+            0,
+            backends.position(&[PimCapability::EnvelopeList]).unwrap()
+        );
         assert_eq!(2, backends.position(&[PimCapability::Submit]).unwrap());
         let delete = [PimCapability::MessageTrash, PimCapability::MessageRemove];
         assert_eq!(1, backends.position(&delete).unwrap());
@@ -401,7 +408,10 @@ mod tests {
     fn a_capability_runs_on_the_backend_named_for_it() {
         let mut backends = backends();
         backends.set_override(PimCapability::EnvelopeList, "maildir");
-        assert_eq!(1, backends.position(&[PimCapability::EnvelopeList]).unwrap());
+        assert_eq!(
+            1,
+            backends.position(&[PimCapability::EnvelopeList]).unwrap()
+        );
         backends.set_override(PimCapability::Submit, "sendmail");
         assert!(backends.position(&[PimCapability::Submit]).is_err());
         assert!(!backends.supports(PimCapability::Submit));

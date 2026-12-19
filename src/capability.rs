@@ -238,26 +238,26 @@ pub trait PimCapabilities {
 
     /// How this configuration serves `capability`, `None` when it does
     /// not: the declared rows by default, a configuration enabling or
-    /// disabling one overriding it. Filing a sent copy is served wherever
-    /// adding a message is.
+    /// disabling one overriding it.
     fn support(&self, capability: PimCapability) -> Option<PimSupport> {
-        let support = pim_capability_support(Self::CAPABILITIES, capability);
-        match (capability, support) {
-            (PimCapability::MessageFile, None) => {
-                pim_capability_support(Self::CAPABILITIES, PimCapability::MessageAdd)
-            }
-            (_, support) => support,
-        }
+        pim_capability_support(Self::CAPABILITIES, capability)
     }
 }
 
-/// How `rows` serve `capability`, `None` when they leave it out.
+/// How `rows` serve `capability`, `None` when they leave it out;
+/// filing a sent copy left out is served as adding a message is.
 pub fn pim_capability_support(
     rows: &[(PimCapability, PimSupport)],
     capability: PimCapability,
 ) -> Option<PimSupport> {
     let row = rows.iter().find(|(declared, _)| *declared == capability);
-    row.map(|(_, support)| *support)
+    match (capability, row) {
+        (_, Some((_, support))) => Some(*support),
+        (PimCapability::MessageFile, None) => {
+            pim_capability_support(rows, PimCapability::MessageAdd)
+        }
+        (_, None) => None,
+    }
 }
 
 #[cfg(test)]
