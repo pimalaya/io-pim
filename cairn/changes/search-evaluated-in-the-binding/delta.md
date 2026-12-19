@@ -17,8 +17,4 @@ io-pim SHALL offer, behind the feature `hit`, a function telling whether a raw m
 - WHEN the binding reads each message
 - THEN it evaluates the filter in its coroutine and yields only filesystem requests
 
-## REMOVED Requirements
-
-### Requirement: The host tells a hit
-
-Removed: `PimSearchMatch` and its params; no binding asks the host whether a message is a hit.
+io-pim's spec never named `PimSearchMatch`; its removal shows in io-maildir's and io-mbox's pim.md, whose scenario reads "the search asking the host whether each message is a hit".
