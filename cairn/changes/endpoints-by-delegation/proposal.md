@@ -45,7 +45,7 @@ pub trait PimEnvelopeList<V>: PimBackend {
 }
 
 // io-pim: a binding's config, its secret source, its session and its memo
-pub struct PimEndpoint<C: PimBackend> { pub config: C, pub secret: Option<PimSecret>, session: Option<C::Session>, password: Option<SecretString> }
+pub struct PimEndpoint<C: PimBackend> { pub config: C, pub secret: Option<Secret>, session: Option<C::Session>, password: Option<SecretString> }
 
 // io-pim: the ordered map and the overrides
 pub struct PimBackends<B> { entries: Vec<(BackendId, B)>, overrides: BTreeMap<PimCapability, usize> }

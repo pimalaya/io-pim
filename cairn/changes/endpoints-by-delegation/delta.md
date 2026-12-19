@@ -18,7 +18,7 @@ Each capability, and the opening of a session, SHALL come as a trait whose futur
 
 ### Requirement: An endpoint holds a backend's session and secret
 
-`PimEndpoint` SHALL hold a binding's configuration, its secret source, the session it opened and the password resolved. Running a capability on it SHALL open the session when absent, resolving the secret once, and SHALL close the session after the call when the call failed, when the session reads as lost, or when the binding keeps none (`PimBackend::KEEP`, false for SMTP). A server refusing the password (`Secret`) SHALL make the endpoint forget it. The session SHALL be marked in use during a call, and a call finding it still marked, the previous one dropped half-way, SHALL close it before opening another.
+`PimEndpoint` SHALL hold a binding's configuration, its secret source, the session it opened and the password resolved. Running a capability on it, or opening it ahead of any call (`PimRun::open`), SHALL open the session when absent, resolving the secret once, and SHALL close the session after the call when the call failed, when the session reads as lost, or when the binding keeps none (`PimBackend::KEEP`, false for SMTP). A server refusing the password (`Secret`) SHALL make the endpoint forget it. The session SHALL be marked in use during a call, and a call finding it still marked, the previous one dropped half-way, SHALL close it before opening another.
 
 #### Scenario: Two calls on one session
 - GIVEN an IMAP endpoint whose secret is a command
@@ -40,14 +40,14 @@ Each capability, and the opening of a session, SHALL come as a trait whose futur
 - WHEN the next call runs
 - THEN the session is closed and another opened
 
-### Requirement: A secret raw or printed by a command
+### Requirement: The secret of the configuration
 
-`PimSecret` SHALL be a password given raw or a shell command printing it, resolved by `pim_secret_get` through io-process's `ProcessExec` (`sh -c`), its trailing line break dropped; a command exiting non-zero or printing invalid UTF-8 SHALL fail coded `Secret`.
+The endpoint SHALL take its secret as pimalaya-config's `Secret` (raw, or a command run through io-process, its first line kept), so that an application hands its configuration over as it reads it; a command failing SHALL fail the call coded `Secret` with pimalaya-config's text.
 
 #### Scenario: A command secret
 - GIVEN the secret `pass show mail`
 - WHEN the endpoint opens its session
-- THEN the host runs `sh -c "pass show mail"` and the session opens with its output, the line break dropped
+- THEN the host runs the command and the session opens with the first line it printed
 
 ### Requirement: Backends keyed and ordered, capabilities routed
 
@@ -146,7 +146,7 @@ Replaced by "An endpoint holds a backend's session and secret": `PimKept` is gon
 
 ### Requirement: Secrets asked of the host
 
-Replaced by "A secret raw or printed by a command": the endpoint resolves the secret and hands the binding the password in clear.
+Replaced by "The secret of the configuration": the endpoint resolves the secret and hands the binding the password in clear.
 
 ### Requirement: A refused secret told to the host
 

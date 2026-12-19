@@ -221,6 +221,23 @@ macro_rules! pim_backend {
             $($ty: $crate::endpoint::PimEndpointSession<V>,)*
         {
             #[allow(unused_doc_comments)]
+            fn open(
+                &mut self,
+                io: ::io_free::io::Io<V>,
+            ) -> impl ::core::future::Future<Output = $crate::error::Result<()>> + Send {
+                async move {
+                    match self {
+                        $(
+                            $(#[$vattr])*
+                            Self::$variant(backend) => {
+                                $crate::endpoint::PimEndpointSession::open(backend, io).await
+                            }
+                        )*
+                    }
+                }
+            }
+
+            #[allow(unused_doc_comments)]
             fn close(
                 &mut self,
                 io: ::io_free::io::Io<V>,
@@ -259,6 +276,18 @@ macro_rules! pim_backend {
         where
             $($ty: $crate::endpoint::PimEndpointSessionLocal<V>,)*
         {
+            #[allow(unused_doc_comments)]
+            async fn open(&mut self, io: ::io_free::io::Io<V>) -> $crate::error::Result<()> {
+                match self {
+                    $(
+                        $(#[$vattr])*
+                        Self::$variant(backend) => {
+                            $crate::endpoint::PimEndpointSessionLocal::open(backend, io).await
+                        }
+                    )*
+                }
+            }
+
             #[allow(unused_doc_comments)]
             async fn close(&mut self, io: ::io_free::io::Io<V>) -> $crate::error::Result<()> {
                 match self {

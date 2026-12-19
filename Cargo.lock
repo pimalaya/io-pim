@@ -124,9 +124,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "io-env"
+version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-env?branch=master#ad3cdc10fed88752e8b43ca5ef2c32132a1a1782"
+dependencies = [
+ "io-free",
+]
+
+[[package]]
 name = "io-free"
 version = "0.1.0"
 source = "git+https://github.com/pimalaya/io-free?branch=master#6c13bb8e863d2b6bd5319eb3465f005844ca5950"
+
+[[package]]
+name = "io-fs"
+version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-fs?branch=master#4fc8fb2c280387ffc8ac1200f156ea664e6a8c41"
+dependencies = [
+ "io-free",
+]
+
+[[package]]
+name = "io-notify"
+version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-notify?branch=master#26bf3c5077d94aba748b9f3aab12fe59d2a7c364"
+dependencies = [
+ "io-free",
+]
 
 [[package]]
 name = "io-pim"
@@ -137,6 +161,7 @@ dependencies = [
  "io-process",
  "io-sasl",
  "mime-rs",
+ "pimalaya-config",
  "secrecy",
 ]
 
@@ -220,6 +245,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pimalaya-config"
+version = "0.6.0"
+source = "git+https://github.com/pimalaya/config?branch=coroutine-v2#34a32133b2e612f7259f2757c549dab4cca665c6"
+dependencies = [
+ "io-env",
+ "io-free",
+ "io-fs",
+ "io-notify",
+ "io-process",
+ "log",
+ "secrecy",
+ "serde",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -265,6 +305,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a"
 dependencies = [
  "zeroize",
+]
+
+[[package]]
+name = "serde"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+dependencies = [
+ "serde_core",
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_core"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+dependencies = [
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_derive"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

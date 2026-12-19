@@ -2,21 +2,17 @@
 //!
 //! A binding's configuration with what the caller keeps beside it
 //! ([`PimEndpoint`]): the session, opened on the first call and kept
-//! across the next ones, and the secret, resolved once
-//! ([`PimSecret`], [`pim_secret_get`]) and forgotten when the server
-//! refuses it. An endpoint runs each capability through a trait of its
+//! across the next ones, and the secret, a pimalaya-config
+//! [`Secret`] resolved once and forgotten when the server refuses it. An endpoint runs each capability through a trait of its
 //! own taking `&mut self` (such as [`PimEndpointEnvelopeList`]), in two
 //! variants like the capabilities, which an enum of endpoints delegates
 //! ([`pim_backend!`](crate::pim_backend)).
 
-use alloc::{
-    string::{String, ToString},
-    vec,
-};
 use core::mem;
 
 use io_free::{io::Io, vocab::Yields};
-use io_process::{ProcessAsk, ProcessCommand, ProcessExec};
+use io_process::ProcessExec;
+use pimalaya_config::secret::Secret;
 use secrecy::SecretString;
 
 use crate::{
@@ -40,49 +36,6 @@ use crate::{
     session::{PimBackend, PimSession, PimSessionOpen, PimSessionOpenLocal},
 };
 
-/// Where the password or token of a session comes from.
-#[derive(Clone, Debug)]
-pub enum PimSecret {
-    /// Given in clear.
-    Raw(SecretString),
-    /// Printed by a shell command, its trailing line break dropped.
-    Command(String),
-}
-
-/// Resolves `secret`, running its command through the host; a command
-/// failing or printing invalid UTF-8 fails coded
-/// [`Secret`](PimErrorCode::Secret).
-pub async fn pim_secret_get<V: Yields<ProcessExec>>(
-    io: Io<V>,
-    secret: &PimSecret,
-) -> Result<SecretString> {
-    let command = match secret {
-        PimSecret::Raw(secret) => return Ok(secret.clone()),
-        PimSecret::Command(command) => command,
-    };
-
-    let command = ProcessCommand {
-        argv: vec!["sh".to_string(), "-c".to_string(), command.clone()],
-        stdin: vec![],
-    };
-
-    let output = io.exec(command).await;
-
-    if output.status != Some(0) {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let text = alloc::format!("secret command failed: {}", stderr.trim());
-        return Err(PimError::new(PimErrorCode::Secret, text));
-    }
-
-    let Ok(stdout) = String::from_utf8(output.stdout) else {
-        let text = "secret command printed invalid UTF-8";
-        return Err(PimError::new(PimErrorCode::Secret, text));
-    };
-
-    let secret = stdout.trim_end_matches(['\r', '\n']);
-    Ok(SecretString::from(secret))
-}
-
 /// A binding's configuration, its secret, and the session and password
 /// kept between calls.
 ///
@@ -98,7 +51,7 @@ pub struct PimEndpoint<C: PimBackend> {
     pub config: C,
     /// Where the password or token comes from, `None` for a binding
     /// needing none.
-    pub secret: Option<PimSecret>,
+    pub secret: Option<Secret>,
     session: Option<C::Session>,
     in_use: bool,
     password: Option<SecretString>,
@@ -106,7 +59,7 @@ pub struct PimEndpoint<C: PimBackend> {
 
 impl<C: PimBackend> PimEndpoint<C> {
     /// An endpoint keeping no session yet.
-    pub fn new(config: C, secret: Option<PimSecret>) -> Self {
+    pub fn new(config: C, secret: Option<Secret>) -> Self {
         Self {
             config,
             secret,
@@ -124,6 +77,12 @@ impl<C: PimBackend> PimEndpoint<C> {
     /// The session kept, if any.
     pub fn session(&self) -> Option<&C::Session> {
         self.session.as_ref()
+    }
+
+    /// The session kept, if any, mutably: for a caller running the
+    /// binding's own commands on it.
+    pub fn session_mut(&mut self) -> Option<&mut C::Session> {
+        self.session.as_mut()
     }
 
     /// Forgets the password resolved, the next session resolving the
@@ -179,7 +138,11 @@ macro_rules! endpoint_session {
                 let password = match (self.password.take(), &self.secret) {
                     (Some(password), _) => Some(password),
                     (None, None) => None,
-                    (None, Some(secret)) => Some(pim_secret_get(io, secret).await?),
+                    (None, Some(secret)) => {
+                        let resolved = secret.resolve(io).await;
+                        let resolved = resolved.map_err(|err| PimError::new(PimErrorCode::Secret, err));
+                        Some(resolved?)
+                    }
                 };
 
                 let session = <C as $open<V>>::session_open(&self.config, io, password.clone());
@@ -227,11 +190,15 @@ impl<C: PimBackend + PimCapabilities> PimSupports for PimEndpoint<C> {
     }
 }
 
-/// The closing and keeping alive of an endpoint's session.
+/// The opening, closing and keeping alive of an endpoint's session.
 ///
 /// Its futures are `Send`; [`PimEndpointSessionLocal`] is the variant for
 /// an endpoint whose are not.
 pub trait PimEndpointSession<V>: Send {
+    /// Opens the session when none is kept, as a call would, and closes it
+    /// again for a binding keeping none.
+    fn open(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> + Send;
+
     /// Closes the session kept, if any.
     fn close(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> + Send;
 
@@ -242,6 +209,9 @@ pub trait PimEndpointSession<V>: Send {
 /// [`PimEndpointSession`] for an endpoint whose futures are not `Send`.
 #[allow(async_fn_in_trait)]
 pub trait PimEndpointSessionLocal<V> {
+    /// Opens the session when none is kept, as a call would.
+    async fn open(&mut self, io: Io<V>) -> Result<()>;
+
     /// Closes the session kept, if any.
     async fn close(&mut self, io: Io<V>) -> Result<()>;
 
@@ -250,8 +220,16 @@ pub trait PimEndpointSessionLocal<V> {
 }
 
 macro_rules! endpoint_session_impl {
-    ($trait:ident, $open:ident, $drop:ident, $($send:tt)*) => {
-        impl<V, C: $open<V>> $trait<V> for PimEndpoint<C> {
+    ($trait:ident, $open:ident, $ready:ident, $settle:ident, $drop:ident, $($send:tt)*) => {
+        impl<V: Yields<ProcessExec>, C: $open<V>> $trait<V> for PimEndpoint<C> {
+            fn open(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> $($send)* {
+                async move {
+                    self.$ready(io).await?;
+                    self.$settle(io, true).await;
+                    Ok(())
+                }
+            }
+
             fn close(&mut self, io: Io<V>) -> impl Future<Output = Result<()>> $($send)* {
                 async move {
                     self.in_use = false;
@@ -284,10 +262,19 @@ macro_rules! endpoint_session_impl {
     };
 }
 
-endpoint_session_impl!(PimEndpointSession, PimSessionOpen, drop_session, + Send);
+endpoint_session_impl!(
+    PimEndpointSession,
+    PimSessionOpen,
+    ready,
+    settle,
+    drop_session,
+    + Send
+);
 endpoint_session_impl!(
     PimEndpointSessionLocal,
     PimSessionOpenLocal,
+    ready_local,
+    settle_local,
     drop_session_local,
 );
 
@@ -433,13 +420,12 @@ mod tests {
         vocab::Yields,
     };
     use io_process::{ProcessAsk, ProcessCommand, ProcessExec, ProcessOutput};
+    use pimalaya_config::{command::CommandConfig, secret::Secret};
     use secrecy::{ExposeSecret, SecretString};
 
     use crate::{
         capability::{PimCapabilities, PimCapability, PimSupport},
-        endpoint::{
-            PimEndpoint, PimEndpointEnvelopeList, PimEndpointSession, PimSecret, PimSupports,
-        },
+        endpoint::{PimEndpoint, PimEndpointEnvelopeList, PimEndpointSession, PimSupports},
         error::{PimError, PimErrorCode, Result},
         mail::envelope::{PimEnvelopeList, PimEnvelopeListParams, PimEnvelopes},
         session::{PimBackend, PimSession, PimSessionOpen},
@@ -559,7 +545,8 @@ mod tests {
     }
 
     fn endpoint<const KEEP: bool>(fake: Fake<KEEP>) -> PimEndpoint<Fake<KEEP>> {
-        let secret = PimSecret::Command(String::from("pass show test"));
+        let command = CommandConfig::Shell(String::from("pass show test"));
+        let secret = Secret::Command(command);
         PimEndpoint::new(fake, Some(secret))
     }
 

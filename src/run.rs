@@ -125,6 +125,20 @@ macro_rules! __pim_run_traits {
                 }
             }
 
+            /// Opens, as a call would, the session of the backend routing
+            /// one of `capabilities`.
+            fn open<B>(
+                &mut self,
+                backends: &mut PimBackends<B>,
+                capabilities: &[PimCapability],
+            ) -> Result<()>
+            where
+                B: PimSupports + PimEndpointSessionLocal<Self::Vocab>,
+            {
+                let backend = backends.route(capabilities)?;
+                self.run(|io| PimEndpointSessionLocal::open(backend, io))
+            }
+
             /// Closes every session kept, the first failure given back
             /// once all are closed.
             fn close<B>(&mut self, backends: &mut PimBackends<B>) -> Result<()>
@@ -217,6 +231,22 @@ macro_rules! __pim_run_traits {
                         Ok(added) => Ok(PimSent::Filed(added.id)),
                         Err(err) => Ok(PimSent::Unfiled(err)),
                     }
+                }
+            }
+
+            /// Opens the session of the backend routing one of
+            /// `capabilities`, as [`PimRun::open`] does.
+            fn open<B>(
+                &mut self,
+                backends: &mut PimBackends<B>,
+                capabilities: &[PimCapability],
+            ) -> impl Future<Output = Result<()>> + Send
+            where
+                B: PimSupports + PimEndpointSession<Self::Vocab>,
+            {
+                async move {
+                    let backend = backends.route(capabilities)?;
+                    self.run(|io| PimEndpointSession::open(backend, io)).await
                 }
             }
 
