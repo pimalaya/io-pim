@@ -377,15 +377,16 @@ mod tests {
     };
 
     use io_free::{io::Io, vocab};
+    use io_process::ProcessExec;
 
     use crate::{
-        mail::{message::*, search::PimSearchMatch},
+        mail::message::*,
         session::{PimBackend, PimSession},
     };
 
     vocab! {
         Hand, HandYield, HandOutput {
-            Match(PimSearchMatch),
+            Exec(ProcessExec),
         }
     }
 

@@ -2,18 +2,17 @@
 //!
 //! The envelope search capability, [`PimEnvelopeSearch`], its params,
 //! [`PimEnvelopeSearchParams`], the search they carry, [`PimSearch`]: a
-//! filter, [`PimSearchFilter`], an order, [`PimSearchSort`]; the request
-//! a binding holding raw messages asks the host to tell a hit,
-//! [`PimSearchMatch`]; the refusal of a clause a backend cannot search,
-//! [`pim_search_unsupported`], and the order a binding sorting envelopes
-//! itself keeps, [`pim_envelopes_sort`].
+//! filter, [`PimSearchFilter`], an order, [`PimSearchSort`]; the refusal
+//! of a clause a backend cannot search, [`pim_search_unsupported`], and
+//! the order a binding sorting envelopes itself keeps,
+//! [`pim_envelopes_sort`].
 
 use core::{cmp::Reverse, fmt};
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
-use io_free::{io::Io, slot::Route, vocab::Request};
+use io_free::io::Io;
 
 use crate::{
     error::{PimError, PimErrorCode, Result},
@@ -54,36 +53,13 @@ pub struct PimEnvelopeSearchParams<'a> {
 
 /// A search: the filter a server search translates, every message
 /// without one; the order, the backend's own without one. A backend
-/// reading raw messages asks the host instead, through
-/// [`PimSearchMatch`].
+/// reading raw messages evaluates the filter itself.
 #[derive(Debug)]
 pub struct PimSearch<'a> {
     /// The filter.
     pub filter: Option<&'a PimSearchFilter>,
     /// The order.
     pub sort: Option<&'a PimSearchSort>,
-}
-
-/// Whether a raw message with its flags is a hit of the search, asked of
-/// the host evaluating the query the application parsed.
-pub enum PimSearchMatch {}
-
-/// A message [`PimSearchMatch`] asks about.
-pub struct PimSearchMatchParams {
-    /// The raw message.
-    pub raw: Vec<u8>,
-    /// Its flags.
-    pub flags: Vec<PimFlag>,
-}
-
-impl Request for PimSearchMatch {
-    type Params = PimSearchMatchParams;
-    type Output<'a> = bool;
-}
-
-/// The request is served alone, its own slot.
-impl Route for PimSearchMatch {
-    type Slot = Self;
 }
 
 /// The conditions a mail server searches, joined by three operators. A
@@ -97,11 +73,11 @@ pub enum PimSearchFilter {
     /// Not the condition.
     Not(Box<PimSearchFilter>),
     /// Sent on that day.
-    Date(NaiveDate),
+    Date(PimSearchDay),
     /// Sent after that day.
-    AfterDate(NaiveDate),
+    AfterDate(PimSearchDay),
     /// Sent before that day.
-    BeforeDate(NaiveDate),
+    BeforeDate(PimSearchDay),
     /// Sent after that instant, to the second.
     AfterInstant(DateTime<FixedOffset>),
     /// Sent before that instant, to the second.
@@ -128,6 +104,19 @@ pub enum PimSearchFilter {
     Attachment,
     /// The message of that `Message-ID:`, bare.
     MessageId(String),
+}
+
+/// A day of a date condition: the calendar day a server search reads, and
+/// its span in the user's zone a backend comparing instants reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PimSearchDay {
+    /// The calendar day.
+    pub day: NaiveDate,
+    /// The first instant of the day, Unix seconds.
+    pub start: i64,
+    /// The first instant of the next day, Unix seconds: the day spans
+    /// `[start, end)`.
+    pub end: i64,
 }
 
 /// The text of a condition: a word, a prefix or a phrase.
@@ -181,10 +170,16 @@ impl fmt::Display for PimSearchFilter {
             Self::And(left, right) => write!(f, "({left} {right})"),
             Self::Or(left, right) => write!(f, "({left} or {right})"),
             Self::Not(inner) => write!(f, "not {inner}"),
-            Self::Date(date) => write!(f, "date:{date}"),
-            Self::AfterDate(date) => write!(f, "date:{}..", date.succ_opt().unwrap_or(*date)),
+            Self::Date(date) => write!(f, "date:{}", date.day),
+            Self::AfterDate(date) => {
+                let day = date.day;
+                write!(f, "date:{}..", day.succ_opt().unwrap_or(day))
+            }
             Self::AfterInstant(instant) => write!(f, "date:{}..", instant.to_rfc3339()),
-            Self::BeforeDate(date) => write!(f, "date:..{}", date.pred_opt().unwrap_or(*date)),
+            Self::BeforeDate(date) => {
+                let day = date.day;
+                write!(f, "date:..{}", day.pred_opt().unwrap_or(day))
+            }
             Self::BeforeInstant(instant) => write!(f, "date:..{}", instant.to_rfc3339()),
             Self::Text(text) => write!(f, "{text}"),
             Self::From(text) => write!(f, "from:{text}"),
@@ -444,7 +439,12 @@ mod tests {
     fn a_refusal_quotes_the_clause_as_the_query_language_writes_it() {
         use PimSearchFilter as Q;
 
-        let day = NaiveDate::from_ymd_opt(2026, 11, 24).unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 11, 24).unwrap();
+        let day = PimSearchDay {
+            day: date,
+            start: 1_795_478_400,
+            end: 1_795_564_800,
+        };
         let prefix = PimSearchText {
             prefix: true,
             ..word("bo")
