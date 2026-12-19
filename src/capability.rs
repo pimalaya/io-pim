@@ -34,6 +34,9 @@ pub enum PimCapability {
     AttachmentList,
     /// Adding a message to a mailbox.
     MessageAdd,
+    /// Filing the copy of a message just sent, served by every backend
+    /// adding messages and by one filing its sends itself.
+    MessageFile,
     /// Copying messages to another mailbox.
     MessageCopy,
     /// Moving messages to another mailbox.
@@ -75,6 +78,7 @@ impl fmt::Display for PimCapability {
             Self::MessageRead => "message.read",
             Self::AttachmentList => "attachment.list",
             Self::MessageAdd => "message.add",
+            Self::MessageFile => "message.file",
             Self::MessageCopy => "message.copy",
             Self::MessageMove => "message.move",
             Self::MessageRemove => "message.remove",
@@ -231,6 +235,20 @@ impl PimSupport {
 pub trait PimCapabilities {
     /// The rows, in the order the backend declares them.
     const CAPABILITIES: &'static [(PimCapability, PimSupport)];
+
+    /// How this configuration serves `capability`, `None` when it does
+    /// not: the declared rows by default, a configuration enabling or
+    /// disabling one overriding it. Filing a sent copy is served wherever
+    /// adding a message is.
+    fn support(&self, capability: PimCapability) -> Option<PimSupport> {
+        let support = pim_capability_support(Self::CAPABILITIES, capability);
+        match (capability, support) {
+            (PimCapability::MessageFile, None) => {
+                pim_capability_support(Self::CAPABILITIES, PimCapability::MessageAdd)
+            }
+            (_, support) => support,
+        }
+    }
 }
 
 /// How `rows` serve `capability`, `None` when they leave it out.

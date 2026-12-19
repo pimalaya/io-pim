@@ -21,20 +21,13 @@ use crate::{
         header::{pim_header_decode, pim_message_id},
         part::{pim_media_type, pim_part_is_protocol, pim_part_marks_attachment},
     },
-    session::PimBackend,
 };
 
-/// The envelopes of a mailbox, most recent first, unsupported by default.
-#[allow(async_fn_in_trait)]
-pub trait PimEnvelopeList<V>: PimBackend {
-    /// Lists a page of envelopes.
-    async fn envelope_list(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimEnvelopeListParams<'_>,
-    ) -> Result<PimEnvelopes> {
-        Err(PimError::new(PimErrorCode::Unsupported, "envelope list"))
+pim_capability! {
+    /// The envelopes of a mailbox, most recent first, unsupported by default.
+    PimEnvelopeList, PimEnvelopeListLocal {
+        /// Lists a page of envelopes.
+        fn envelope_list(PimEnvelopeListParams<'_>) -> PimEnvelopes = "envelope list";
     }
 }
 

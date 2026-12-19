@@ -15,8 +15,26 @@ use crate::{
 
 /// The addition, removal or replacement of the flags of messages,
 /// unsupported by default, its refusal named after the op.
+///
+/// Its futures are `Send`; [`PimFlagWriteLocal`] is the variant for a
+/// backend whose are not, which every implementer of this one gets.
+pub trait PimFlagWrite<V>: PimBackend<Session: Send> + Send + Sync {
+    /// Adds, removes or sets flags, as the op of the params says.
+    fn flag_write(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        params: &PimFlagWriteParams<'_>,
+    ) -> impl Future<Output = Result<PimFlagged>> + Send {
+        let refused = flag_write_unsupported(params.op);
+        async { Err(refused) }
+    }
+}
+
+/// [`PimFlagWrite`] for a backend whose futures are not `Send`, run by
+/// blocking hosts only.
 #[allow(async_fn_in_trait)]
-pub trait PimFlagWrite<V>: PimBackend {
+pub trait PimFlagWriteLocal<V>: PimBackend {
     /// Adds, removes or sets flags, as the op of the params says.
     async fn flag_write(
         &self,
@@ -24,13 +42,29 @@ pub trait PimFlagWrite<V>: PimBackend {
         _session: &mut Self::Session,
         params: &PimFlagWriteParams<'_>,
     ) -> Result<PimFlagged> {
-        let name = match params.op {
-            PimFlagOp::Add => "flag add",
-            PimFlagOp::Remove => "flag remove",
-            PimFlagOp::Set => "flag set",
-        };
-        Err(PimError::new(PimErrorCode::Unsupported, name))
+        Err(flag_write_unsupported(params.op))
     }
+}
+
+impl<V, T: PimFlagWrite<V>> PimFlagWriteLocal<V> for T {
+    async fn flag_write(
+        &self,
+        io: Io<V>,
+        session: &mut Self::Session,
+        params: &PimFlagWriteParams<'_>,
+    ) -> Result<PimFlagged> {
+        PimFlagWrite::flag_write(self, io, session, params).await
+    }
+}
+
+/// The refusal of a flag write, named after its op.
+fn flag_write_unsupported(op: PimFlagOp) -> PimError {
+    let name = match op {
+        PimFlagOp::Add => "flag add",
+        PimFlagOp::Remove => "flag remove",
+        PimFlagOp::Set => "flag set",
+    };
+    PimError::new(PimErrorCode::Unsupported, name)
 }
 
 /// What a flag write asks: `flags` written on the messages of `ids` of

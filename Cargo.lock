@@ -126,7 +126,6 @@ dependencies = [
 [[package]]
 name = "io-free"
 version = "0.1.0"
-source = "git+https://github.com/pimalaya/io-free?branch=master#6c13bb8e863d2b6bd5319eb3465f005844ca5950"
 
 [[package]]
 name = "io-pim"
@@ -134,9 +133,17 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "io-free",
+ "io-process",
  "io-sasl",
  "mime-rs",
  "secrecy",
+]
+
+[[package]]
+name = "io-process"
+version = "0.1.0"
+dependencies = [
+ "io-free",
 ]
 
 [[package]]

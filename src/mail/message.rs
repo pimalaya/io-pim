@@ -20,17 +20,11 @@ use crate::{
     session::PimBackend,
 };
 
-/// The reading of a message, unsupported by default.
-#[allow(async_fn_in_trait)]
-pub trait PimMessageGet<V>: PimBackend {
-    /// Reads a message.
-    async fn message_get(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMessageGetParams<'_>,
-    ) -> Result<PimMessage> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message get"))
+pim_capability! {
+    /// The reading of a message, unsupported by default.
+    PimMessageGet, PimMessageGetLocal {
+        /// Reads a message.
+        fn message_get(PimMessageGetParams<'_>) -> PimMessage = "message get";
     }
 }
 
@@ -53,19 +47,13 @@ pub struct PimMessage {
     pub flags: Vec<PimFlag>,
 }
 
-/// The submission of a message for delivery, unsupported by default, its
-/// envelope read off its header as the protocol needs it, its `Bcc:`
-/// field kept from the recipients.
-#[allow(async_fn_in_trait)]
-pub trait PimSubmit<V>: PimBackend {
-    /// Submits a message.
-    async fn submit(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimSubmitParams<'_>,
-    ) -> Result<PimSubmitOutput> {
-        Err(PimError::new(PimErrorCode::Unsupported, "submit"))
+pim_capability! {
+    /// The submission of a message for delivery, unsupported by default, its
+    /// envelope read off its header as the protocol needs it, its `Bcc:`
+    /// field kept from the recipients.
+    PimSubmit, PimSubmitLocal {
+        /// Submits a message.
+        fn submit(PimSubmitParams<'_>) -> PimSubmitOutput = "submit";
     }
 }
 
@@ -85,8 +73,37 @@ pub struct PimSubmitOutput {
 }
 
 /// The addition of a message to a mailbox, unsupported by default.
+///
+/// Its futures are `Send`; [`PimMessageAddLocal`] is the variant for a
+/// backend whose are not, which every implementer of this one gets.
+pub trait PimMessageAdd<V>: PimBackend<Session: Send> + Send + Sync {
+    /// Adds a message.
+    fn message_add(
+        &self,
+        _io: Io<V>,
+        _session: &mut Self::Session,
+        _params: &PimMessageAddParams<'_>,
+    ) -> impl Future<Output = Result<PimMessageAdded>> + Send {
+        async { Err(PimError::new(PimErrorCode::Unsupported, "message add")) }
+    }
+
+    /// Adds the copy of a message just submitted, as
+    /// [`Self::message_add`] does but for an id the backend fails to look
+    /// up once the message is added, left unknown.
+    fn message_file(
+        &self,
+        io: Io<V>,
+        session: &mut Self::Session,
+        params: &PimMessageFileParams<'_>,
+    ) -> impl Future<Output = Result<PimMessageAdded>> + Send {
+        PimMessageAdd::message_add(self, io, session, &params.add)
+    }
+}
+
+/// [`PimMessageAdd`] for a backend whose futures are not `Send`, run by
+/// blocking hosts only.
 #[allow(async_fn_in_trait)]
-pub trait PimMessageAdd<V>: PimBackend {
+pub trait PimMessageAddLocal<V>: PimBackend {
     /// Adds a message.
     async fn message_add(
         &self,
@@ -98,15 +115,34 @@ pub trait PimMessageAdd<V>: PimBackend {
     }
 
     /// Adds the copy of a message just submitted, as
-    /// [`Self::message_add`] does but for an id the backend fails to look
-    /// up once the message is added, left unknown.
+    /// [`PimMessageAdd::message_file`] does.
     async fn message_file(
         &self,
         io: Io<V>,
         session: &mut Self::Session,
         params: &PimMessageFileParams<'_>,
     ) -> Result<PimMessageAdded> {
-        self.message_add(io, session, &params.add).await
+        PimMessageAddLocal::message_add(self, io, session, &params.add).await
+    }
+}
+
+impl<V, T: PimMessageAdd<V>> PimMessageAddLocal<V> for T {
+    async fn message_add(
+        &self,
+        io: Io<V>,
+        session: &mut Self::Session,
+        params: &PimMessageAddParams<'_>,
+    ) -> Result<PimMessageAdded> {
+        PimMessageAdd::message_add(self, io, session, params).await
+    }
+
+    async fn message_file(
+        &self,
+        io: Io<V>,
+        session: &mut Self::Session,
+        params: &PimMessageFileParams<'_>,
+    ) -> Result<PimMessageAdded> {
+        PimMessageAdd::message_file(self, io, session, params).await
     }
 }
 
@@ -138,33 +174,21 @@ pub struct PimMessageAdded {
     pub id: Option<String>,
 }
 
-/// The copy of messages from one mailbox to another, unsupported by
-/// default.
-#[allow(async_fn_in_trait)]
-pub trait PimMessageCopy<V>: PimBackend {
-    /// Copies messages.
-    async fn message_copy(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMessageCopyParams<'_>,
-    ) -> Result<PimMessagesDone> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message copy"))
+pim_capability! {
+    /// The copy of messages from one mailbox to another, unsupported by
+    /// default.
+    PimMessageCopy, PimMessageCopyLocal {
+        /// Copies messages.
+        fn message_copy(PimMessageCopyParams<'_>) -> PimMessagesDone = "message copy";
     }
 }
 
-/// The move of messages from one mailbox to another, unsupported by
-/// default.
-#[allow(async_fn_in_trait)]
-pub trait PimMessageMove<V>: PimBackend {
-    /// Moves messages.
-    async fn message_move(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMessageCopyParams<'_>,
-    ) -> Result<PimMessagesDone> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message move"))
+pim_capability! {
+    /// The move of messages from one mailbox to another, unsupported by
+    /// default.
+    PimMessageMove, PimMessageMoveLocal {
+        /// Moves messages.
+        fn message_move(PimMessageCopyParams<'_>) -> PimMessagesDone = "message move";
     }
 }
 
@@ -181,18 +205,12 @@ pub struct PimMessageCopyParams<'a> {
     pub ids: &'a [&'a str],
 }
 
-/// The deletion of messages, trash first, unsupported by default: `None`
-/// when no trash is given nor marked.
-#[allow(async_fn_in_trait)]
-pub trait PimMessageDelete<V>: PimBackend {
-    /// Deletes messages.
-    async fn message_delete(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMessageDeleteParams<'_>,
-    ) -> Result<Option<PimMessagesDeleted>> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+pim_capability! {
+    /// The deletion of messages, trash first, unsupported by default: `None`
+    /// when no trash is given nor marked.
+    PimMessageDelete, PimMessageDeleteLocal {
+        /// Deletes messages.
+        fn message_delete(PimMessageDeleteParams<'_>) -> Option<PimMessagesDeleted> = "message delete";
     }
 }
 
@@ -212,36 +230,35 @@ pub struct PimMessageDeleteParams<'a> {
 /// What a backend deleting messages trash first serves
 /// [`PimMessageDelete`] by, beside its [`PimMessageMove`]; each method
 /// unsupported by default, as the deletion it serves.
-#[allow(async_fn_in_trait)]
 pub trait PimMessageTrash<V>: PimMessageMove<V> {
     /// The id of the mailbox marked as the trash, `None` without one.
-    async fn mailbox_trash(
+    fn mailbox_trash(
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
-    ) -> Result<Option<String>> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    ) -> impl Future<Output = Result<Option<String>>> + Send {
+        async { Err(PimError::new(PimErrorCode::Unsupported, "message delete")) }
     }
 
     /// The id of the mailbox a name, an id or a role stands for.
-    async fn mailbox_resolve(
+    fn mailbox_resolve(
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
         _mailbox: &str,
-    ) -> Result<String> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    ) -> impl Future<Output = Result<String>> + Send {
+        async { Err(PimError::new(PimErrorCode::Unsupported, "message delete")) }
     }
 
     /// Removes the messages of `ids` from the mailbox of id `mailbox`.
-    async fn message_expunge(
+    fn message_expunge(
         &self,
         _io: Io<V>,
         _session: &mut Self::Session,
         _mailbox: &str,
         _ids: &[&str],
-    ) -> Result<PimMessagesDeleted> {
-        Err(PimError::new(PimErrorCode::Unsupported, "message delete"))
+    ) -> impl Future<Output = Result<PimMessagesDeleted>> + Send {
+        async { Err(PimError::new(PimErrorCode::Unsupported, "message delete")) }
     }
 }
 
@@ -279,7 +296,7 @@ impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
             to: &trash,
             ids,
         };
-        let moved = self.message_move(io, session, &moved).await?;
+        let moved = PimMessageMove::message_move(self, io, session, &moved).await?;
         Ok(Some(PimMessagesDeleted {
             deletion: PimDeletion::Trashed,
             count: moved.count,
@@ -464,7 +481,8 @@ mod tests {
             ids: &ids,
             trash: given,
         };
-        let deleted = run(backend.message_delete(IO, &mut writes, &params));
+        let deleted = PimMessageDelete::message_delete(&backend, IO, &mut writes, &params);
+        let deleted = run(deleted);
         let deleted = deleted.unwrap();
         let deleted = deleted.map(|d| (d.deletion, d.count, d.errors.len()));
         (deleted, writes.0)

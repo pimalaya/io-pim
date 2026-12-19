@@ -71,9 +71,19 @@ What lives where:
 - the-account-layer's delta in io-pim (never folded) and its rulings 1, 2, 4, 5, 6 and 7. Rulings 3, 8 and 9 stand.
 - The open points 1 (ids across verbs, by ruling 2), 9 (boilerplate, by the capability list macro) and 10 (`Send`, by ruling 5) of this plan's first version.
 
-## Open points for the owner
+## Owner answers (2026-12-19)
 
-Each has an answer proposed.
+Every proposal below accepted as written ("go implem le plan dans son entièreté"), commits local between steps, no push, path patches to test. Taken while executing:
+
+- Point 9: `MessageFile` is derived, not declared: `PimCapabilities::support` serves it wherever `MessageAdd` is, so only Graph declares it (`SubmitCopy` stays descriptive: SMTP declares it too, it cannot route).
+- The delegation macro, `pim_backend!`, takes the enum as written and emits it with its impls, the variant types being needed in the bounds. Attributes in `where` clauses being unstable (E0658, rustc 1.99.1), a variant compiled out names a type aliased to `PimNone`, a configuration serving nothing.
+- `PimClient` is an app and a `PimBackends` (fields public), the runs called on its parts.
+- The routing of a capability is a list (message delete: `MessageTrash` then `MessageRemove`; flag write: the six flag capabilities), the override keyed by the first.
+- Point 11: Himalaya's uncommitted migration is committed on a local branch (`the-account-layer`) instead of exported as a patch, master then back on 99333a33; nothing is lost.
+
+## Open points answered
+
+Each answered as proposed.
 
 1. The aggregation crate. Proposed: a new repository io-pim-backends (created locally with an empty commit and a `root` tag, like io-pim-account), and io-pim-account retired. Reusing the io-pim-account repository under its name would keep "account" on a crate that no longer knows accounts.
 2. pimdir. Its backend lives in Himalaya (src/pimdir/backend.rs, 5489 lines) and the generated enum cannot hold it. Proposed: Himalaya wraps the enum, `enum HimalayaBackend { Pim(Backend), Pimdir(PimEndpoint<PimdirConfig>) }`, delegated through io-pim's exported macro; moving the pimdir backend into io-pimdir behind a `pim` feature waits for another app to need it.

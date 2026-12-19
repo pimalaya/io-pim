@@ -11,10 +11,7 @@ use alloc::{format, string::String, vec::Vec};
 
 use io_free::io::Io;
 
-use crate::{
-    error::{PimError, PimErrorCode, Result},
-    session::PimBackend,
-};
+use crate::error::{PimError, PimErrorCode, Result};
 
 /// Each role and its lowercase wire spelling, `spam` a second one of junk.
 const ROLES: [(PimMailboxRole, &str); 11] = [
@@ -31,17 +28,11 @@ const ROLES: [(PimMailboxRole, &str); 11] = [
     (PimMailboxRole::Trash, "trash"),
 ];
 
-/// The mailboxes of an account, unsupported by default.
-#[allow(async_fn_in_trait)]
-pub trait PimMailboxList<V>: PimBackend {
-    /// Lists the mailboxes.
-    async fn mailbox_list(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMailboxListParams<'_>,
-    ) -> Result<PimMailboxes> {
-        Err(PimError::new(PimErrorCode::Unsupported, "mailbox list"))
+pim_capability! {
+    /// The mailboxes of an account, unsupported by default.
+    PimMailboxList, PimMailboxListLocal {
+        /// Lists the mailboxes.
+        fn mailbox_list(PimMailboxListParams<'_>) -> PimMailboxes = "mailbox list";
     }
 }
 
@@ -70,18 +61,12 @@ pub struct PimMailboxes {
     pub aliases: Vec<(String, String)>,
 }
 
-/// The creation of a mailbox, one level of the hierarchy, unsupported by
-/// default.
-#[allow(async_fn_in_trait)]
-pub trait PimMailboxCreate<V>: PimBackend {
-    /// Creates a mailbox.
-    async fn mailbox_create(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMailboxCreateParams<'_>,
-    ) -> Result<PimMailboxCreated> {
-        Err(PimError::new(PimErrorCode::Unsupported, "mailbox create"))
+pim_capability! {
+    /// The creation of a mailbox, one level of the hierarchy, unsupported by
+    /// default.
+    PimMailboxCreate, PimMailboxCreateLocal {
+        /// Creates a mailbox.
+        fn mailbox_create(PimMailboxCreateParams<'_>) -> PimMailboxCreated = "mailbox create";
     }
 }
 
@@ -104,18 +89,12 @@ pub struct PimMailboxCreated {
     pub name: String,
 }
 
-/// The renaming of the last level of a mailbox, its parent kept,
-/// unsupported by default.
-#[allow(async_fn_in_trait)]
-pub trait PimMailboxRename<V>: PimBackend {
-    /// Renames a mailbox.
-    async fn mailbox_rename(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMailboxRenameParams<'_>,
-    ) -> Result<PimMailboxRenamed> {
-        Err(PimError::new(PimErrorCode::Unsupported, "mailbox rename"))
+pim_capability! {
+    /// The renaming of the last level of a mailbox, its parent kept,
+    /// unsupported by default.
+    PimMailboxRename, PimMailboxRenameLocal {
+        /// Renames a mailbox.
+        fn mailbox_rename(PimMailboxRenameParams<'_>) -> PimMailboxRenamed = "mailbox rename";
     }
 }
 
@@ -138,18 +117,12 @@ pub struct PimMailboxRenamed {
     pub name: String,
 }
 
-/// The deletion of a mailbox and the messages it holds, unsupported by
-/// default.
-#[allow(async_fn_in_trait)]
-pub trait PimMailboxDelete<V>: PimBackend {
-    /// Deletes a mailbox.
-    async fn mailbox_delete(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimMailboxDeleteParams<'_>,
-    ) -> Result<PimMailboxDeleted> {
-        Err(PimError::new(PimErrorCode::Unsupported, "mailbox delete"))
+pim_capability! {
+    /// The deletion of a mailbox and the messages it holds, unsupported by
+    /// default.
+    PimMailboxDelete, PimMailboxDeleteLocal {
+        /// Deletes a mailbox.
+        fn mailbox_delete(PimMailboxDeleteParams<'_>) -> PimMailboxDeleted = "mailbox delete";
     }
 }
 

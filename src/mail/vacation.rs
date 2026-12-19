@@ -11,22 +11,13 @@ use alloc::string::String;
 use chrono::{DateTime, SecondsFormat, Utc};
 use io_free::io::Io;
 
-use crate::{
-    error::{PimError, PimErrorCode, Result},
-    session::PimBackend,
-};
+use crate::error::{PimError, PimErrorCode, Result};
 
-/// The reading of the auto-reply, unsupported by default.
-#[allow(async_fn_in_trait)]
-pub trait PimVacationGet<V>: PimBackend {
-    /// Reads the auto-reply.
-    async fn vacation_get(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimVacationGetParams,
-    ) -> Result<PimVacation> {
-        Err(PimError::new(PimErrorCode::Unsupported, "vacation get"))
+pim_capability! {
+    /// The reading of the auto-reply, unsupported by default.
+    PimVacationGet, PimVacationGetLocal {
+        /// Reads the auto-reply.
+        fn vacation_get(PimVacationGetParams) -> PimVacation = "vacation get";
     }
 }
 
@@ -35,18 +26,12 @@ pub trait PimVacationGet<V>: PimBackend {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PimVacationGetParams;
 
-/// The change of what the patch names of the auto-reply, unsupported by
-/// default: the auto-reply as it then stands.
-#[allow(async_fn_in_trait)]
-pub trait PimVacationSet<V>: PimBackend {
-    /// Changes the auto-reply.
-    async fn vacation_set(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimVacationSetParams<'_>,
-    ) -> Result<PimVacation> {
-        Err(PimError::new(PimErrorCode::Unsupported, "vacation set"))
+pim_capability! {
+    /// The change of what the patch names of the auto-reply, unsupported by
+    /// default: the auto-reply as it then stands.
+    PimVacationSet, PimVacationSetLocal {
+        /// Changes the auto-reply.
+        fn vacation_set(PimVacationSetParams<'_>) -> PimVacation = "vacation set";
     }
 }
 

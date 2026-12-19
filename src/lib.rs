@@ -61,9 +61,20 @@
 //! credentials are built with the secret in clear when a session opens.
 
 extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
+#[macro_use]
+mod macros;
+
+pub mod backends;
 pub mod capability;
+pub mod client;
+pub mod endpoint;
 pub mod error;
 pub mod mail;
+#[cfg(feature = "std")]
+pub mod pool;
+pub mod run;
 pub mod sasl;
 pub mod session;

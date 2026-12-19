@@ -7,6 +7,8 @@ created: 2026-12-18
 
 # The account layer
 
+Superseded in part on 2026-12-19 by endpoints-by-delegation: its rulings 1, 2, 4, 5, 6 and 7 and its delta replaced; rulings 3, 8 and 9 stand.
+
 ## Why
 
 An application should translate its own configuration into a PIM configuration, map each of its actions to one PIM coroutine, and give the hosts for the union of the requests its build can yield. It should know neither the backends, nor the sessions, nor the secrets.

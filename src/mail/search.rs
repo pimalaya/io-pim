@@ -21,21 +21,14 @@ use crate::{
         envelope::{PimAddress, PimEnvelope, PimEnvelopes},
         flag::PimFlag,
     },
-    session::PimBackend,
 };
 
-/// The envelopes of a mailbox the search keeps, in the order of the
-/// search, else the backend's, unsupported by default.
-#[allow(async_fn_in_trait)]
-pub trait PimEnvelopeSearch<V>: PimBackend {
-    /// Searches a page of envelopes.
-    async fn envelope_search(
-        &self,
-        _io: Io<V>,
-        _session: &mut Self::Session,
-        _params: &PimEnvelopeSearchParams<'_>,
-    ) -> Result<PimEnvelopes> {
-        Err(PimError::new(PimErrorCode::Unsupported, "envelope search"))
+pim_capability! {
+    /// The envelopes of a mailbox the search keeps, in the order of the
+    /// search, else the backend's, unsupported by default.
+    PimEnvelopeSearch, PimEnvelopeSearchLocal {
+        /// Searches a page of envelopes.
+        fn envelope_search(PimEnvelopeSearchParams<'_>) -> PimEnvelopes = "envelope search";
     }
 }
 
