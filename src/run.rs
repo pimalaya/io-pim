@@ -70,7 +70,7 @@ macro_rules! __pim_run_traits {
         pub trait PimRun: Run {
             $(
                 #[doc = concat!(
-                    "Runs [`", stringify!($cap), "`] on the backend routing it."
+                    "Runs `", stringify!($cap), "` on the backend routing it."
                 )]
                 fn $method<B>(
                     &mut self,
@@ -175,7 +175,7 @@ macro_rules! __pim_run_traits {
         pub trait PimRunAsync: RunAsync + Send {
             $(
                 #[doc = concat!(
-                    "Runs [`", stringify!($cap), "`] on the backend routing it."
+                    "Runs `", stringify!($cap), "` on the backend routing it."
                 )]
                 fn $method<B>(
                     &mut self,

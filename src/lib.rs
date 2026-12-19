@@ -50,7 +50,7 @@
 //! names, else on the first serving it. [`run::PimRun`] and
 //! [`run::PimRunAsync`] run them on an io-free app, the send filing its
 //! copy where it can. A [`client::PimClient`] pairs an app with its
-//! backends; behind `std`, a [`pool::PimPool`] lends clients to threads
+//! backends; behind `std`, a `pool::PimPool` lends clients to threads
 //! or tasks.
 //!
 //! ## Declarations

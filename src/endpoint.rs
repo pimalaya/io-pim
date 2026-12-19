@@ -292,12 +292,12 @@ macro_rules! __pim_endpoint_traits {
     ) => {
         $(
             #[doc = concat!(
-                "[`", stringify!($cap), "`] on an endpoint, the session and ",
+                "`", stringify!($cap), "` on an endpoint, the session and ",
                 "secret kept; its futures are `Send`, [`", stringify!($epl),
                 "`] being the variant for an endpoint whose are not."
             )]
             pub trait $ep<V>: Send {
-                #[doc = concat!("Runs [`", stringify!($cap), "`].")]
+                #[doc = concat!("Runs `", stringify!($cap), "`.")]
                 fn $method(
                     &mut self,
                     io: Io<V>,
@@ -311,7 +311,7 @@ macro_rules! __pim_endpoint_traits {
             )]
             #[allow(async_fn_in_trait)]
             pub trait $epl<V> {
-                #[doc = concat!("Runs [`", stringify!($capl), "`].")]
+                #[doc = concat!("Runs `", stringify!($capl), "`.")]
                 async fn $method(&mut self, io: Io<V>, params: &$params) -> Result<$out>;
             }
 
