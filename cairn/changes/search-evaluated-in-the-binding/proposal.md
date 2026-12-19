@@ -34,3 +34,7 @@ The search already reaches the binding as a filter: `PimEnvelopeSearchParams::se
 - io-pim: unit tests of `pim_search_hit`, one per filter variant, on raw messages built in the test; clippy with and without `hit`.
 - io-maildir, io-mbox: their search tests; clippy `--all-features`.
 - Himalaya: tests, the 18 clippy sets, the local parity (1450 of 1456 today, the six malformed encoded-word cases) with its Maildir and mbox search cases unchanged.
+
+## Superseded details
+
+The signature and the plan of the work are io-pimdir's cairn, changes/the-store-on-io-free/night.md (2026-12-19): `pim_search_hit(filter, &PimdirMail)`, the pimdir backend evaluating with it too, the night order and the gates.
