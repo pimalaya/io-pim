@@ -1,7 +1,7 @@
 ---
 cairn: change
 id: endpoints-by-delegation
-status: active
+status: landed
 created: 2026-12-19
 ---
 

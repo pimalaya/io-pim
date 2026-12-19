@@ -27,13 +27,31 @@
 //! ([`mail::envelope::PimEnvelopeListParams`],
 //! [`mail::envelope::PimEnvelopes`]).
 //!
+//! Each capability comes in two variants: the trait whose futures are
+//! `Send`, which the bindings implement, and its local twin
+//! ([`mail::envelope::PimEnvelopeListLocal`]) for a backend whose futures
+//! are not, every implementer of the first implementing the second.
+//!
 //! ## Sessions
 //!
 //! A binding opens, keeps alive and closes its session
 //! ([`session::PimSessionOpen`]), the password or token given in clear,
-//! but never holds it: the caller keeps it between calls, and reads off it
-//! whether a failure lost it and which streams it holds
-//! ([`session::PimSession`]). A lent session is never reopened.
+//! but never holds it. An [`endpoint::PimEndpoint`] does: it pairs a
+//! binding's configuration with its secret (pimalaya-config's `Secret`,
+//! resolved once) and the session it opened, kept across calls and closed
+//! after a failure.
+//!
+//! ## Backends
+//!
+//! An application lists its endpoints in an enum
+//! ([`pim_backend!`](crate::pim_backend) delegates every capability to the
+//! variant held) and orders them in [`backends::PimBackends`], keyed by a
+//! [`backends::BackendId`]: a capability runs on the backend an override
+//! names, else on the first serving it. [`run::PimRun`] and
+//! [`run::PimRunAsync`] run them on an io-free app, the send filing its
+//! copy where it can. A [`client::PimClient`] pairs an app with its
+//! backends; behind `std`, a [`pool::PimPool`] lends clients to threads
+//! or tasks.
 //!
 //! ## Declarations
 //!

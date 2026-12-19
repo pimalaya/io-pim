@@ -1,13 +1,13 @@
 ---
 cairn: change
 id: the-account-layer
-status: active
+status: abandoned
 created: 2026-12-18
 ---
 
 # The account layer
 
-Superseded in part on 2026-12-19 by endpoints-by-delegation: its rulings 1, 2, 4, 5, 6 and 7 and its delta replaced; rulings 3, 8 and 9 stand.
+Abandoned on 2026-12-19 for endpoints-by-delegation, which replaced its rulings 1, 2, 4, 5, 6 and 7 and its delta and carries rulings 3, 8 and 9; io-pim-account, its crate, is retired unpublished.
 
 ## Why
 

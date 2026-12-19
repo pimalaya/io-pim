@@ -13,8 +13,8 @@ change: endpoints-by-delegation
 - [x] io-pim tests: coroutines by hand; Stalwart integration (one session for two calls, command secret once, send with copy, pool on threads, pool on tokio)
 - [x] Bindings: the seven against the new io-pim; io-smtp `KEEP`; `MessageFile` declarations; io-maildir support from the configuration
 - [x] Aggregation crate: `Backend`, `BackendKind`, delegation, feature matrix, routing test
-- [ ] Himalaya: `HimalayaBackend` with pimdir, v3 TOML mapping, commands, raw clients, glue deleted
-- [ ] Himalaya gate: Stalwart parity container recreated; v3 parity local, HTTP, Stalwart; tests; clippy sets
-- [ ] io-pim-account retired, the-account-layer closed
-- [ ] CHANGELOGs, specs folded, logs written in every repository moved
+- [x] Himalaya: `HimalayaBackend` with pimdir, v3 TOML mapping, commands, raw clients, glue deleted
+- [x] Himalaya gate: Stalwart parity container recreated; v3 parity local, HTTP, Stalwart; tests; clippy sets
+- [x] io-pim-account retired, the-account-layer closed
+- [x] CHANGELOGs, specs folded, logs written in every repository moved
 - [ ] Git grant: push, pins and relock in one go

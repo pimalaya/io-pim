@@ -10,26 +10,21 @@ Sending a message through an application's sender or storage and filing its copy
 
 ### Requirement: Needs checked before any I/O
 
-An application SHALL check the capabilities a send needs against the rows its backends declare (`pim_capability_support`) before any I/O: `submit` of the sender, and, a copy asked, `message.add` of the storage. Which backend sends and which files the copy is the application's decision, io-pim having no sender or store role.
+A send SHALL refuse coded `Unsupported` before any I/O when no backend serves `submit`, or, a copy asked, none serves `message.file`. An application refusing with texts of its own SHALL check `PimBackends::supports` before running.
 
 #### Scenario: A copy nobody can file
-- GIVEN an account whose storage declares `message.add` as `None`, a copy asked
-- WHEN the application checks the send
-- THEN it refuses naming `message.add`, and no connection is opened
+- GIVEN backends SMTP alone, a copy asked
+- WHEN the send runs
+- THEN it refuses naming `message.file`, and no connection is opened
 
 ### Requirement: A copy filed once
 
-`pim_message_send` SHALL submit the message through the sender when given, else through the storage, and SHALL then, with a storage and a copy asked, file the copy in the storage with the flags given (`PimMessageAdd::message_file`, `message_add` unless the backend files a sent copy otherwise). A send SHALL fail only when its submission fails; a copy failing SHALL come back as `Unfiled`, the message never sent again. A storage queuing its sends (pimdir) is told the copy by the application before the send.
-
-#### Scenario: One backend submitting and adding
-- GIVEN no sender and a storage submitting and adding messages
-- WHEN a message is sent with a copy in `Sent`
-- THEN the storage submits it, then files the copy
+`send` SHALL submit the message on the backend routed for `submit`, then, a copy asked, file it with the flags given (`PimMessageAdd::message_file`) on that backend when it serves `message.file` (Graph, filing its sends itself), else on the backend routed for `message.file`. A send SHALL fail only when its submission fails; a copy failing SHALL come back as `Unfiled`, the message never sent again. A backend queuing its sends (pimdir) is told the copy by the application before the send.
 
 #### Scenario: A sender and a storage
-- GIVEN an SMTP sender and an IMAP storage
+- GIVEN backends IMAP then SMTP
 - WHEN a message is sent with a copy
-- THEN the sender submits, the storage files the copy, and the storage is asked no submission
+- THEN SMTP submits, IMAP files the copy, and IMAP is asked no submission
 
 #### Scenario: The copy fails
 - GIVEN a sender and a storage whose filing fails
@@ -38,9 +33,9 @@ An application SHALL check the capabilities a send needs against the rows its ba
 
 ### Requirement: The message lent
 
-`submit`, `message_add`, `message_file` and `pim_message_send` SHALL borrow the bytes of the message (`message: &[u8]`), and `pim_message_send` SHALL hand each backend the bytes its caller holds, copying none. A backend needing bytes of its own, or bytes changed (a `Bcc` field removed from what it transmits), SHALL make that copy itself, and only then.
+`submit`, `message_add`, `message_file` and `send` SHALL borrow the bytes of the message (`message: &[u8]`), and `send` SHALL hand each backend the bytes its caller holds, copying none. A backend needing bytes of its own, or bytes changed (a `Bcc` field removed from what it transmits), SHALL make that copy itself, and only then.
 
 #### Scenario: A send with a copy
-- GIVEN one backend submitting and adding messages
+- GIVEN backends submitting and filing
 - WHEN a message is sent with a copy
 - THEN the submission and the filing are both handed the bytes at the address the caller holds them
