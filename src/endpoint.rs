@@ -121,6 +121,11 @@ impl<C: PimBackend> PimEndpoint<C> {
         self.session.is_some()
     }
 
+    /// The session kept, if any.
+    pub fn session(&self) -> Option<&C::Session> {
+        self.session.as_ref()
+    }
+
     /// Forgets the password resolved, the next session resolving the
     /// secret again.
     pub fn forget_secret(&mut self) {
