@@ -25,7 +25,7 @@ The search already reaches the binding as a filter: `PimEnvelopeSearchParams::se
 
 ## Open points
 
-1. Where the walk lives. io-pim behind `hit` (only Maildir and mbox builds pull io-pimdir), or io-pimdir itself (it would then depend on io-pim, a released 1.0.0 crate gaining a dependency). Proposed: io-pim behind `hit`.
+1. Where the walk lives. Ruled by the owner (2026-12-19): in io-pimdir behind a feature `pim`, the model of the other io-* crates; adding an optional dependency breaks nothing. It ships with phase A of io-pimdir's the-store-on-io-free, as `io_pimdir::pim::pim_search_hit`, and io-maildir and io-mbox depend on `io-pimdir/pim`.
 2. Lossy lowering. `lower` maps the text fields `attachment:` and `place:` to `Text` (anywhere), and resolves dates to days and instants in the zone where pimdir compares its date key to bounds. v3 evaluated the query itself, so a case like `attachment:report` may hit more messages than in v3. Proposed: let the local parity decide; a case that differs gets its own filter variant (e.g. `AttachmentText`), which IMAP, JMAP, Gmail and Graph then refuse or translate.
 3. Terms pimdir answers but the filter cannot hold (`encrypted:`, `has:body`, `kind:`) are refused today by `search_option` before lowering, on every backend. Unchanged.
 
