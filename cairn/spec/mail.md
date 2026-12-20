@@ -6,7 +6,7 @@ status: current
 
 # Mail
 
-Sending a message through an application's sender or storage and filing its copy, each send checked before any I/O.
+Sending a message through an application's sender or storage and filing its copy, each send checked before any I/O; searching envelopes with a filter each backend translates or evaluates.
 
 ### Requirement: Needs checked before any I/O
 
@@ -39,3 +39,21 @@ A send SHALL refuse coded `Unsupported` before any I/O when no backend serves `s
 - GIVEN backends submitting and filing
 - WHEN a message is sent with a copy
 - THEN the submission and the filing are both handed the bytes at the address the caller holds them
+
+### Requirement: A search day carries its bounds
+
+`PimSearchFilter::Date`, `AfterDate` and `BeforeDate` SHALL hold a `PimSearchDay`: the calendar day (`NaiveDate`), which a server search translates, and its span in the user's zone, `[start, end)` in Unix seconds, which the application computes when it lowers its query. A backend comparing instants SHALL read the span: `Date` is `start <= t < end`, `AfterDate` is `t >= end`, `BeforeDate` is `t < start`. No zone travels with the filter.
+
+#### Scenario: A day searched in a zone ahead of UTC
+- GIVEN a user in Asia/Kolkata searching `date:2026-11-24`
+- WHEN a Maildir search compares each message's date
+- THEN it keeps the messages sent from 2026-11-24 00:00 to 2026-11-25 00:00 Kolkata time, as v3 did
+
+### Requirement: The filter evaluated by the binding
+
+io-pim SHALL hold no query text and ask no host whether a message is a hit. A binding holding raw messages (Maildir, mbox) or a store (pimdir) SHALL evaluate `PimSearch::filter` itself, through io-pimdir's `pim_search_hit`, which matches each term as pimdir's mail matcher does.
+
+#### Scenario: A Maildir envelope search
+- GIVEN a Maildir envelope search with a filter
+- WHEN the binding reads each message
+- THEN it evaluates the filter in its coroutine and yields only filesystem requests

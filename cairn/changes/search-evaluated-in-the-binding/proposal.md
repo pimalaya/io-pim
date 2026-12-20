@@ -1,7 +1,7 @@
 ---
 cairn: change
 id: search-evaluated-in-the-binding
-status: draft
+status: landed
 created: 2026-12-19
 ---
 
