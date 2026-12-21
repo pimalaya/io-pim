@@ -7,7 +7,7 @@ change: the-family-on-endpoints
 - [x] Six read-only surveys: Cardamum, Calendula, Carillon, Neverest, Android, Pimalaya Server (2026-12-20)
 - [x] Plan per application and library actions grouped (proposal.md)
 - [x] Owner answers R1 to R5, R7, R8 (2026-12-20, two rounds)
-- [ ] R6: decide how watch and sync run, from how Himalaya runs its sessions; report to the owner on 2026-12-21
+- [x] R6: decide how watch and sync run, from how Himalaya runs its sessions; written to r6-c5.md on 2026-12-21, the owner to confirm
 - [ ] L0: Himalaya's in-flight work committed, pimalaya-cli committed, `coroutine-v2` merged, io-pim and io-pim-backends tagged
 - [ ] Ortie: relock, pimalaya-cli followed
 - [ ] Carillon: relock (io-maildir's time and env requests, `TimeYield::Wall`)
