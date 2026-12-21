@@ -6,7 +6,7 @@ status: current
 
 # Mail
 
-Sending a message through an application's sender or storage and filing its copy, each send checked before any I/O; searching envelopes with a filter each backend translates or evaluates.
+Sending a message through an application's sender or storage and filing its copy, each send checked before any I/O; searching envelopes with a filter each backend translates or evaluates; deleting messages through the trash.
 
 ### Requirement: Needs checked before any I/O
 
@@ -57,3 +57,12 @@ io-pim SHALL hold no query text and ask no host whether a message is a hit. A bi
 - GIVEN a Maildir envelope search with a filter
 - WHEN the binding reads each message
 - THEN it evaluates the filter in its coroutine and yields only filesystem requests
+
+### Requirement: The trash resolved once
+
+`message_delete` SHALL resolve the trash its params name, and take the id `mailbox_trash` gives as it is when they name none, giving `None` when no mailbox is marked. The messages SHALL be moved to the trash, or expunged when their mailbox is the trash.
+
+#### Scenario: The marked trash
+- GIVEN a backend marking the mailbox of id `t1` as its trash
+- WHEN messages of `INBOX` are deleted, no trash named
+- THEN `INBOX` alone is resolved, and the messages are moved to `t1`

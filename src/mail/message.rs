@@ -231,7 +231,8 @@ pub struct PimMessageDeleteParams<'a> {
 /// [`PimMessageDelete`] by, beside its [`PimMessageMove`]; each method
 /// unsupported by default, as the deletion it serves.
 pub trait PimMessageTrash<V>: PimMessageMove<V> {
-    /// The id of the mailbox marked as the trash, `None` without one.
+    /// The id of the mailbox marked as the trash, as
+    /// [`Self::mailbox_resolve`] would give it, `None` without one.
     fn mailbox_trash(
         &self,
         _io: Io<V>,
@@ -274,16 +275,19 @@ impl<V, T: PimMessageTrash<V>> PimMessageDelete<V> for T {
             ids,
             trash,
         } = *params;
-        let trash = match trash {
-            Some(trash) => trash.to_string(),
+        let (trash, resolved) = match trash {
+            Some(trash) => (trash.to_string(), false),
             None => match self.mailbox_trash(io, session).await? {
-                Some(trash) => trash,
+                Some(trash) => (trash, true),
                 None => return Ok(None),
             },
         };
 
         let mailbox = self.mailbox_resolve(io, session, mailbox).await?;
-        let trash = self.mailbox_resolve(io, session, &trash).await?;
+        let trash = match resolved {
+            true => trash,
+            false => self.mailbox_resolve(io, session, &trash).await?,
+        };
         if mailbox == trash {
             return self
                 .message_expunge(io, session, &mailbox, ids)
@@ -393,7 +397,7 @@ mod tests {
     const IO: Io<Hand> = Io::new();
 
     /// A backend whose trash is given, its session the writes it was
-    /// asked.
+    /// asked, and the names it resolved.
     struct Trash {
         trash: Option<&'static str>,
     }
@@ -402,7 +406,7 @@ mod tests {
         type Session = Writes;
     }
 
-    /// The writes a backend was asked.
+    /// The writes a backend was asked, and the names it resolved.
     #[derive(Default)]
     struct Writes(Vec<String>);
 
@@ -433,9 +437,10 @@ mod tests {
         async fn mailbox_resolve(
             &self,
             _io: Io<Hand>,
-            _session: &mut Self::Session,
+            session: &mut Self::Session,
             mailbox: &str,
         ) -> Result<String> {
+            session.0.push(format!("resolve {mailbox}"));
             Ok(match mailbox {
                 "trash" | "Bin" => String::from("bin-id"),
                 mailbox => format!("{mailbox}-id"),
@@ -494,16 +499,19 @@ mod tests {
         assert_eq!((None, vec![]), delete(None, None, "INBOX"));
     }
 
+    /// The trash marked is an id already, resolved no second time.
     #[test]
     fn a_deletion_moves_to_the_trash_given_else_the_one_marked() {
+        let asked = |asked: &[&str]| Vec::from_iter(asked.iter().map(ToString::to_string));
         let moved = Some((PimDeletion::Trashed, 1, 1));
-        let given = delete(None, Some("Bin"), "INBOX");
-        assert_eq!((moved, vec![String::from("move INBOX-id bin-id")]), given);
-        let marked = delete(Some("marked"), None, "INBOX");
-        assert_eq!(
-            (moved, vec![String::from("move INBOX-id marked-id")]),
-            marked
-        );
+        let given = asked(&["resolve INBOX", "resolve Bin", "move INBOX-id bin-id"]);
+        assert_eq!((moved, given), delete(None, Some("Bin"), "INBOX"));
+        let marked = asked(&["resolve INBOX", "move INBOX-id marked"]);
+        assert_eq!((moved, marked), delete(Some("marked"), None, "INBOX"));
+
+        let expunged = Some((PimDeletion::Flagged, 2, 0));
+        let marked = asked(&["resolve Bin", "expunge bin-id"]);
+        assert_eq!((expunged, marked), delete(Some("bin-id"), None, "Bin"));
     }
 
     /// The trash given by role or name resolves to the mailbox itself.
@@ -511,7 +519,8 @@ mod tests {
     fn a_deletion_in_the_trash_expunges() {
         let expunged = Some((PimDeletion::Flagged, 2, 0));
         let deleted = delete(None, Some("trash"), "Bin");
-        assert_eq!((expunged, vec![String::from("expunge bin-id")]), deleted);
+        let asked = ["resolve Bin", "resolve trash", "expunge bin-id"];
+        assert_eq!((expunged, asked.map(String::from).to_vec()), deleted);
     }
 
     #[test]
