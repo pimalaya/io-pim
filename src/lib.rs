@@ -20,10 +20,21 @@
 //! [`mail::message::PimMessageAdd`], [`mail::message::PimMessageCopy`],
 //! [`mail::message::PimMessageMove`], [`mail::message::PimMessageDelete`],
 //! [`mail::flag::PimFlagWrite`], [`mail::vacation::PimVacationGet`] and
-//! [`mail::vacation::PimVacationSet`]. A protocol library implements them
-//! all on its configuration, bounding each impl by the requests it asks,
-//! those it does not serve left to the defaults. A capability takes one
-//! params struct and answers one output struct
+//! [`mail::vacation::PimVacationSet`] for mail,
+//! [`contact::PimAddressbookList`], [`contact::PimAddressbookCreate`],
+//! [`contact::PimAddressbookUpdate`], [`contact::PimAddressbookDelete`],
+//! [`contact::PimCardList`], [`contact::PimCardGet`],
+//! [`contact::PimCardSearch`], [`contact::PimCardAdd`],
+//! [`contact::PimCardUpdate`] and [`contact::PimCardDelete`] for contacts,
+//! [`calendar::PimCalendarList`], [`calendar::PimCalendarCreate`],
+//! [`calendar::PimCalendarUpdate`], [`calendar::PimCalendarDelete`],
+//! [`calendar::PimEventList`], [`calendar::PimEventGet`],
+//! [`calendar::PimEventSearch`], [`calendar::PimEventAdd`],
+//! [`calendar::PimEventUpdate`] and [`calendar::PimEventDelete`] for
+//! calendars. A protocol library implements those of the domains it
+//! serves on its configuration, bounding each impl by the requests it
+//! asks, those it does not serve left to the defaults. A capability takes
+//! one params struct and answers one output struct
 //! ([`mail::envelope::PimEnvelopeListParams`],
 //! [`mail::envelope::PimEnvelopes`]).
 //!
@@ -44,7 +55,8 @@
 //! ## Backends
 //!
 //! An application lists its endpoints in an enum
-//! ([`pim_backend!`](crate::pim_backend) delegates every capability to the
+//! ([`pim_backend!`](crate::pim_backend) delegates the capabilities of the
+//! domains a variant names, mail when it names none, to the
 //! variant held) and orders them in [`backends::PimBackends`], keyed by a
 //! [`backends::BackendId`]: a capability runs on the backend an override
 //! names, else on the first serving it. [`run::PimRun`] and
@@ -73,6 +85,13 @@
 //! [`mail`] holds the types the capabilities exchange and the rules every
 //! binding reads them by: flags, header values and attachment marks.
 //!
+//! ## Collections of items
+//!
+//! [`collection`] holds what contacts and calendars share: a collection,
+//! the items in it, whose contents (a vCard, an iCalendar) a binding
+//! carries unparsed, and what a backend did beside what was asked, as
+//! data ([`collection::PimNote`]).
+//!
 //! ## Credentials
 //!
 //! [`sasl::PimSasl`] holds a SASL mechanism and who authenticates; the
@@ -86,8 +105,11 @@ extern crate std;
 mod macros;
 
 pub mod backends;
+pub mod calendar;
 pub mod capability;
 pub mod client;
+pub mod collection;
+pub mod contact;
 pub mod endpoint;
 pub mod error;
 pub mod mail;

@@ -19,7 +19,21 @@ use pimalaya_config::{command::CommandConfig, secret::Secret};
 use secrecy::SecretString;
 
 use crate::{
+    calendar::{
+        PimCalendarCreate, PimCalendarCreateLocal, PimCalendarDelete, PimCalendarDeleteLocal,
+        PimCalendarList, PimCalendarListLocal, PimCalendarUpdate, PimCalendarUpdateLocal,
+        PimEventAdd, PimEventAddLocal, PimEventDelete, PimEventDeleteLocal, PimEventGet,
+        PimEventGetLocal, PimEventList, PimEventListLocal, PimEventSearch, PimEventSearchLocal,
+        PimEventUpdate, PimEventUpdateLocal,
+    },
     capability::{PimCapabilities, PimCapability, PimSupport},
+    contact::{
+        PimAddressbookCreate, PimAddressbookCreateLocal, PimAddressbookDelete,
+        PimAddressbookDeleteLocal, PimAddressbookList, PimAddressbookListLocal,
+        PimAddressbookUpdate, PimAddressbookUpdateLocal, PimCardAdd, PimCardAddLocal,
+        PimCardDelete, PimCardDeleteLocal, PimCardGet, PimCardGetLocal, PimCardList,
+        PimCardListLocal, PimCardSearch, PimCardSearchLocal, PimCardUpdate, PimCardUpdateLocal,
+    },
     error::{PimError, PimErrorCode, Result},
     mail::{
         envelope::{PimEnvelopeList, PimEnvelopeListLocal},
@@ -321,7 +335,7 @@ macro_rules! __pim_endpoint_traits {
     (
         {}
         $([
-            $ep:ident $epl:ident $cap:ident $capl:ident $method:ident
+            $domain:ident $ep:ident $epl:ident $cap:ident $capl:ident $method:ident
             [$($route:ident)+] ($params:ty) ($out:ty)
         ])*
     ) => {
@@ -449,6 +463,26 @@ impl<V> PimMessageTrash<V> for PimNone {}
 impl<V> PimFlagWrite<V> for PimNone {}
 impl<V> PimVacationGet<V> for PimNone {}
 impl<V> PimVacationSet<V> for PimNone {}
+impl<V> PimAddressbookList<V> for PimNone {}
+impl<V> PimAddressbookCreate<V> for PimNone {}
+impl<V> PimAddressbookUpdate<V> for PimNone {}
+impl<V> PimAddressbookDelete<V> for PimNone {}
+impl<V> PimCardList<V> for PimNone {}
+impl<V> PimCardGet<V> for PimNone {}
+impl<V> PimCardAdd<V> for PimNone {}
+impl<V> PimCardUpdate<V> for PimNone {}
+impl<V> PimCardDelete<V> for PimNone {}
+impl<V> PimCardSearch<V> for PimNone {}
+impl<V> PimCalendarList<V> for PimNone {}
+impl<V> PimCalendarCreate<V> for PimNone {}
+impl<V> PimCalendarUpdate<V> for PimNone {}
+impl<V> PimCalendarDelete<V> for PimNone {}
+impl<V> PimEventList<V> for PimNone {}
+impl<V> PimEventGet<V> for PimNone {}
+impl<V> PimEventAdd<V> for PimNone {}
+impl<V> PimEventUpdate<V> for PimNone {}
+impl<V> PimEventDelete<V> for PimNone {}
+impl<V> PimEventSearch<V> for PimNone {}
 
 #[cfg(test)]
 mod tests {

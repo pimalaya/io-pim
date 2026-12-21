@@ -61,7 +61,7 @@ macro_rules! __pim_run_traits {
     (
         {}
         $([
-            $ep:ident $epl:ident $cap:ident $capl:ident $method:ident
+            $domain:ident $ep:ident $epl:ident $cap:ident $capl:ident $method:ident
             [$($route:ident)+] ($params:ty) ($out:ty)
         ])*
     ) => {
@@ -297,11 +297,38 @@ crate::__pim_capabilities!(__pim_run_traits {});
 
 #[cfg(test)]
 mod tests {
-    use alloc::vec::Vec;
+    use core::{
+        pin::{Pin, pin},
+        sync::atomic::{AtomicUsize, Ordering},
+        task::{Context, Poll, Waker},
+    };
+
+    use alloc::{
+        string::{String, ToString},
+        vec,
+        vec::Vec,
+    };
+
+    use io_free::{
+        io::Io,
+        run::{Run, RunAsync},
+        vocab,
+    };
+    use io_process::ProcessExec;
+    use secrecy::SecretString;
 
     use crate::{
-        backends::PimBackends, capability::PimCapability, endpoint::PimSupports,
-        run::send_positions,
+        backends::PimBackends,
+        capability::{PimCapabilities, PimCapability, PimSupport},
+        collection::{PimItem, PimItemAddParams, PimItemListParams, PimItems},
+        contact::{PimCardAdd, PimCardList},
+        endpoint::{
+            PimEndpoint, PimEndpointCardList, PimEndpointCardListLocal, PimMemo, PimSupports,
+        },
+        error::{PimError, PimErrorCode, Result},
+        mail::search::{PimEnvelopeSearch, PimEnvelopeSearchParams, PimSearch},
+        run::{PimRun, PimRunAsync, send_positions},
+        session::{PimBackend, PimSessionOpen},
     };
 
     struct Serves(Vec<PimCapability>);
@@ -333,5 +360,271 @@ mod tests {
         backends.push("smtp", Serves(Vec::from([Submit])));
         assert!(send_positions(&backends, true).is_err());
         assert_eq!((0, None), send_positions(&backends, false).unwrap());
+    }
+
+    vocab! {
+        Hand, HandYield, HandOutput {
+            Exec(ProcessExec),
+        }
+    }
+
+    const IO: Io<Hand> = Io::new();
+
+    /// An app answering nothing: what it runs asks nothing.
+    struct Host;
+
+    impl Run for Host {
+        type Vocab = Hand;
+
+        fn pump<T>(&mut self, coroutine: Pin<&mut (dyn Future<Output = T> + '_)>) -> T {
+            poll(coroutine)
+        }
+    }
+
+    struct HostAsync;
+
+    impl RunAsync for HostAsync {
+        type Vocab = Hand;
+
+        fn run<F, Fut>(&mut self, f: F) -> impl Future<Output = Fut::Output> + Send
+        where
+            F: FnOnce(Io<Hand>) -> Fut,
+            Fut: Future + Send,
+        {
+            f(Io::new())
+        }
+    }
+
+    fn poll<T>(future: impl Future<Output = T>) -> T {
+        match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("asked the host"),
+        }
+    }
+
+    /// A mail binding knowing nothing of the other domains, counting the
+    /// sessions it opens.
+    #[derive(Default)]
+    struct Mails {
+        opened: AtomicUsize,
+    }
+
+    impl PimBackend for Mails {
+        type Session = ();
+    }
+
+    impl PimCapabilities for Mails {
+        const CAPABILITIES: &'static [(PimCapability, PimSupport)] =
+            &[(PimCapability::EnvelopeList, PimSupport::Full)];
+    }
+
+    impl<V> PimSessionOpen<V> for Mails {
+        async fn session_open(&self, _io: Io<V>, _secret: Option<SecretString>) -> Result<()> {
+            self.opened.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+
+        async fn session_close(&self, _io: Io<V>, _session: ()) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<V> PimEnvelopeSearch<V> for Mails {}
+
+    fn search(mailbox: &str) -> PimEnvelopeSearchParams<'_> {
+        const EVERY: PimSearch<'static> = PimSearch {
+            filter: None,
+            sort: None,
+        };
+
+        PimEnvelopeSearchParams {
+            mailbox,
+            search: &EVERY,
+            page: 1,
+            size: None,
+            attachment: false,
+        }
+    }
+
+    /// Naming a backend for what it does not serve is no way around what
+    /// it declares.
+    #[test]
+    fn an_override_to_a_backend_not_serving_opens_no_session() {
+        let mut backends = PimBackends::new();
+        backends.push("imap", PimEndpoint::new(Mails::default(), None));
+        backends.set_override(PimCapability::EnvelopeSearch, "imap");
+
+        let found = Host.envelope_search(&mut backends, &search("INBOX"));
+        assert!(matches!(found, Err(err) if matches!(err.code, PimErrorCode::Unsupported)));
+
+        let params = search("INBOX");
+        let mut host = HostAsync;
+        let found = PimRunAsync::envelope_search(&mut host, &mut backends, &params);
+        assert!(matches!(poll(found), Err(err) if matches!(err.code, PimErrorCode::Unsupported)));
+
+        let imap = backends.get("imap").unwrap();
+        assert_eq!(0, imap.config.opened.load(Ordering::Relaxed));
+    }
+
+    /// A contacts binding knowing nothing of mail, its book holding one
+    /// card and one that does not read.
+    #[derive(Default)]
+    struct Cards {
+        opened: AtomicUsize,
+    }
+
+    impl PimBackend for Cards {
+        type Session = ();
+    }
+
+    impl PimCapabilities for Cards {
+        const CAPABILITIES: &'static [(PimCapability, PimSupport)] = &[
+            (PimCapability::CardList, PimSupport::Full),
+            (PimCapability::EventList, PimSupport::Full),
+        ];
+    }
+
+    impl<V> PimSessionOpen<V> for Cards {
+        async fn session_open(&self, _io: Io<V>, _secret: Option<SecretString>) -> Result<()> {
+            self.opened.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+
+        async fn session_close(&self, _io: Io<V>, _session: ()) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<V> PimCardList<V> for Cards {
+        async fn card_list(
+            &self,
+            _io: Io<V>,
+            _session: &mut (),
+            params: &PimItemListParams<'_>,
+        ) -> Result<PimItems> {
+            let card = PimItem {
+                id: String::from("1"),
+                collection: String::from(params.collection),
+                ..PimItem::default()
+            };
+            let unread = PimError::new(PimErrorCode::CardUnreadable, "not a vCard");
+
+            Ok(PimItems {
+                items: Vec::from([card]),
+                errors: Vec::from([(Some(String::from("2")), unread)]),
+                ..PimItems::default()
+            })
+        }
+    }
+
+    impl<V> PimCardAdd<V> for Cards {}
+
+    crate::pim_backend! {
+        /// A mail binding and a contacts one, neither implementing the
+        /// other's traits.
+        enum Backend {
+            /// Mail, the domain of a variant naming none.
+            Mails(PimEndpoint<Mails>),
+            /// Contacts.
+            Cards(PimEndpoint<Cards>: contact),
+        }
+    }
+
+    fn family() -> PimBackends<Backend> {
+        let mut backends = PimBackends::new();
+        let mails = PimEndpoint::new(Mails::default(), None);
+        backends.push("imap", Backend::Mails(mails));
+        let cards = PimEndpoint::new(Cards::default(), None);
+        backends.push("carddav", Backend::Cards(cards));
+        backends
+    }
+
+    /// The sessions the mail binding opened, then the contacts one.
+    fn opened(backends: &PimBackends<Backend>) -> Vec<usize> {
+        let opened = backends.iter().map(|(_, backend)| match backend {
+            Backend::Mails(mails) => mails.config.opened.load(Ordering::Relaxed),
+            Backend::Cards(cards) => cards.config.opened.load(Ordering::Relaxed),
+        });
+        opened.collect()
+    }
+
+    const CARDS: PimItemListParams<'static> = PimItemListParams {
+        collection: "perso",
+        skip: 0,
+        take: None,
+    };
+
+    #[test]
+    fn a_card_capability_runs_on_the_contacts_binding_alone() {
+        let mut backends = family();
+
+        let listed = Host.card_list(&mut backends, &CARDS).unwrap();
+        assert_eq!("perso", listed.items[0].collection);
+        assert_eq!(Some("2"), listed.errors[0].0.as_deref());
+
+        let mut host = HostAsync;
+        let listed = PimRunAsync::card_list(&mut host, &mut backends, &CARDS);
+        assert_eq!(1, poll(listed).unwrap().items.len());
+
+        assert_eq!(vec![0, 1], opened(&backends));
+    }
+
+    #[test]
+    fn a_card_capability_named_for_the_mail_binding_opens_no_session() {
+        let mut backends = family();
+        backends.set_override(PimCapability::CardList, "imap");
+
+        let listed = Host.card_list(&mut backends, &CARDS);
+        assert!(matches!(listed, Err(err) if matches!(err.code, PimErrorCode::Unsupported)));
+        assert_eq!(vec![0, 0], opened(&backends));
+    }
+
+    /// Its binding declares and leaves it at that: the variant does not
+    /// name the calendars, so nothing runs on it.
+    #[test]
+    fn a_domain_a_variant_does_not_name_is_not_served() {
+        let mut backends = family();
+        assert!(!backends.supports(PimCapability::EventList));
+        assert!(!backends.supports(PimCapability::EnvelopeSearch));
+        assert!(backends.supports(PimCapability::EnvelopeList));
+
+        let found = Host.envelope_search(&mut backends, &search("INBOX"));
+        assert!(found.is_err());
+        assert_eq!(vec![0, 0], opened(&backends));
+    }
+
+    /// Called past the routing, the variant refuses by itself.
+    #[test]
+    fn a_variant_refuses_another_domain_before_its_session() {
+        let mut memo = PimMemo::new();
+        let mut backend = Backend::Mails(PimEndpoint::new(Mails::default(), None));
+
+        let listing = PimEndpointCardList::card_list(&mut backend, IO, &mut memo, &CARDS);
+        let refused = poll(listing).unwrap_err();
+        assert_eq!("unsupported: card.list", refused.to_string());
+
+        let listing = PimEndpointCardListLocal::card_list(&mut backend, IO, &mut memo, &CARDS);
+        assert!(poll(listing).is_err());
+
+        let Backend::Mails(mails) = &backend else {
+            panic!("another variant");
+        };
+        assert_eq!(0, mails.config.opened.load(Ordering::Relaxed));
+    }
+
+    /// The default of a capability a binding implements empty.
+    #[test]
+    fn a_capability_left_to_its_default_is_refused() {
+        let params = PimItemAddParams {
+            collection: "perso",
+            contents: b"",
+        };
+        let added = poll(PimCardAdd::card_add(
+            &Cards::default(),
+            IO,
+            &mut (),
+            &params,
+        ));
+        assert_eq!("unsupported: card add", added.unwrap_err().to_string());
     }
 }

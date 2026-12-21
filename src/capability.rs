@@ -8,10 +8,10 @@
 //! before credentials are asked, and to document and list what it
 //! serves.
 
-use core::fmt;
+use core::{error::Error, fmt, str::FromStr};
 
-/// A capability, named by [`fmt::Display`]: `mailbox.list`,
-/// `envelope.search.mid`.
+/// A capability, named by [`fmt::Display`] and read back by [`FromStr`]:
+/// `mailbox.list`, `envelope.search.mid`, `card.update.if-match`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PimCapability {
     /// Listing the mailboxes.
@@ -63,39 +63,214 @@ pub enum PimCapability {
     SubmitCopy,
     /// Reading and setting the auto-reply.
     Vacation,
+    /// Listing the address books.
+    AddressbookList,
+    /// Creating an address book.
+    AddressbookCreate,
+    /// Creating an address book under an id the caller chooses.
+    AddressbookCreateId,
+    /// Updating what an address book shows, its name first.
+    AddressbookUpdate,
+    /// Deleting an address book and the cards it holds.
+    AddressbookDelete,
+    /// Updating the description of an address book.
+    AddressbookUpdateDescription,
+    /// Updating the colour of an address book.
+    AddressbookUpdateColor,
+    /// Listing an address book's cards.
+    CardList,
+    /// Reading a card.
+    CardRead,
+    /// Searching the cards.
+    CardSearch,
+    /// Ordering a card search by its best match.
+    CardSearchSort,
+    /// Adding a card to an address book.
+    CardAdd,
+    /// Updating a card.
+    CardUpdate,
+    /// Deleting a card.
+    CardDelete,
+    /// Updating a card only at the version the caller names.
+    CardUpdateIfMatch,
+    /// Deleting a card only at the version the caller names.
+    CardDeleteIfMatch,
+    /// Listing the calendars.
+    CalendarList,
+    /// Creating a calendar.
+    CalendarCreate,
+    /// Creating a calendar under an id the caller chooses.
+    CalendarCreateId,
+    /// Updating what a calendar shows, its name first.
+    CalendarUpdate,
+    /// Deleting a calendar and the events it holds.
+    CalendarDelete,
+    /// Updating the description of a calendar.
+    CalendarUpdateDescription,
+    /// Updating the colour of a calendar.
+    CalendarUpdateColor,
+    /// Listing a calendar's events.
+    EventList,
+    /// Reading an event.
+    EventRead,
+    /// Searching the events.
+    EventSearch,
+    /// Adding an event to a calendar.
+    EventAdd,
+    /// Updating an event.
+    EventUpdate,
+    /// Deleting an event.
+    EventDelete,
+    /// Updating an event only at the version the caller names.
+    EventUpdateIfMatch,
+    /// Deleting an event only at the version the caller names.
+    EventDeleteIfMatch,
+    /// Creating the online meeting an event asks for.
+    EventAddOnlineMeeting,
+    /// Choosing the guests the server mails about a write.
+    EventUpdateSendUpdates,
 }
 
-impl fmt::Display for PimCapability {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self {
-            Self::Search(option) => return write!(f, "envelope.search.{}", option.word()),
-            Self::MailboxList => "mailbox.list",
-            Self::MailboxCreate => "mailbox.create",
-            Self::MailboxRename => "mailbox.rename",
-            Self::MailboxDelete => "mailbox.delete",
-            Self::EnvelopeList => "envelope.list",
-            Self::EnvelopeSearch => "envelope.search",
-            Self::MessageRead => "message.read",
-            Self::AttachmentList => "attachment.list",
-            Self::MessageAdd => "message.add",
-            Self::MessageFile => "message.file",
-            Self::MessageCopy => "message.copy",
-            Self::MessageMove => "message.move",
-            Self::MessageRemove => "message.remove",
-            Self::MessageTrash => "message.trash",
-            Self::FlagsSeen => "flags.seen",
-            Self::FlagsAnswered => "flags.answered",
-            Self::FlagsFlagged => "flags.flagged",
-            Self::FlagsDraft => "flags.draft",
-            Self::FlagsImportant => "flags.important",
-            Self::FlagsJunk => "flags.junk",
-            Self::Submit => "submit",
-            Self::SubmitCopy => "submit.copy",
-            Self::Vacation => "vacation",
-        };
+/// Names each capability but the options of the envelope search, with its
+/// domain: a capability left out does not build.
+macro_rules! capability_names {
+    ($($domain:ident { $($capability:ident $name:literal,)* })*) => {
+        const NAMES: &[(PimCapability, &str)] = &[
+            $($((PimCapability::$capability, $name),)*)*
+        ];
 
-        f.write_str(name)
+        impl PimCapability {
+            /// The domain it belongs to.
+            pub const fn domain(self) -> PimDomain {
+                match self {
+                    Self::Search(_) => PimDomain::Mail,
+                    $($(Self::$capability => PimDomain::$domain,)*)*
+                }
+            }
+        }
+
+        impl fmt::Display for PimCapability {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                match self {
+                    Self::Search(option) => write!(f, "{SEARCH_PREFIX}{}", option.word()),
+                    $($(Self::$capability => f.write_str($name),)*)*
+                }
+            }
+        }
+    };
+}
+
+capability_names! {
+    Mail {
+        MailboxList "mailbox.list",
+        MailboxCreate "mailbox.create",
+        MailboxRename "mailbox.rename",
+        MailboxDelete "mailbox.delete",
+        EnvelopeList "envelope.list",
+        EnvelopeSearch "envelope.search",
+        MessageRead "message.read",
+        AttachmentList "attachment.list",
+        MessageAdd "message.add",
+        MessageFile "message.file",
+        MessageCopy "message.copy",
+        MessageMove "message.move",
+        MessageRemove "message.remove",
+        MessageTrash "message.trash",
+        FlagsSeen "flags.seen",
+        FlagsAnswered "flags.answered",
+        FlagsFlagged "flags.flagged",
+        FlagsDraft "flags.draft",
+        FlagsImportant "flags.important",
+        FlagsJunk "flags.junk",
+        Submit "submit",
+        SubmitCopy "submit.copy",
+        Vacation "vacation",
     }
+    Contact {
+        AddressbookList "addressbook.list",
+        AddressbookCreate "addressbook.create",
+        AddressbookCreateId "addressbook.create.id",
+        AddressbookUpdate "addressbook.update",
+        AddressbookDelete "addressbook.delete",
+        AddressbookUpdateDescription "addressbook.update.description",
+        AddressbookUpdateColor "addressbook.update.color",
+        CardList "card.list",
+        CardRead "card.read",
+        CardSearch "card.search",
+        CardSearchSort "card.search.sort",
+        CardAdd "card.add",
+        CardUpdate "card.update",
+        CardDelete "card.delete",
+        CardUpdateIfMatch "card.update.if-match",
+        CardDeleteIfMatch "card.delete.if-match",
+    }
+    Calendar {
+        CalendarList "calendar.list",
+        CalendarCreate "calendar.create",
+        CalendarCreateId "calendar.create.id",
+        CalendarUpdate "calendar.update",
+        CalendarDelete "calendar.delete",
+        CalendarUpdateDescription "calendar.update.description",
+        CalendarUpdateColor "calendar.update.color",
+        EventList "event.list",
+        EventRead "event.read",
+        EventSearch "event.search",
+        EventAdd "event.add",
+        EventUpdate "event.update",
+        EventDelete "event.delete",
+        EventUpdateIfMatch "event.update.if-match",
+        EventDeleteIfMatch "event.delete.if-match",
+        EventAddOnlineMeeting "event.add.online-meeting",
+        EventUpdateSendUpdates "event.update.send-updates",
+    }
+}
+
+/// What the name of a search option of the envelopes starts with.
+const SEARCH_PREFIX: &str = "envelope.search.";
+
+/// The failure of reading a [`PimCapability`] from a name none has.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PimCapabilityParseError;
+
+impl fmt::Display for PimCapabilityParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("unknown capability")
+    }
+}
+
+impl Error for PimCapabilityParseError {}
+
+impl FromStr for PimCapability {
+    type Err = PimCapabilityParseError;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        if let Some(word) = name.strip_prefix(SEARCH_PREFIX) {
+            let mut options = PimSearchOption::CLAUSES
+                .iter()
+                .chain(&PimSearchOption::SORTS);
+            let option = options.find(|option| option.word() == word);
+            return option
+                .map(|option| Self::Search(*option))
+                .ok_or(PimCapabilityParseError);
+        }
+
+        let known = NAMES.iter().find(|(_, known)| *known == name);
+        known
+            .map(|(capability, _)| *capability)
+            .ok_or(PimCapabilityParseError)
+    }
+}
+
+/// A domain of capabilities, which an enum of backends delegates whole to
+/// the variants naming it ([`pim_backend!`](crate::pim_backend)).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PimDomain {
+    /// The mailboxes and their messages.
+    Mail,
+    /// The address books and their cards.
+    Contact,
+    /// The calendars and their events.
+    Calendar,
 }
 
 /// A clause or an order of the envelope search, named by
@@ -168,6 +343,15 @@ impl PimSearchOption {
         Self::Date,
         Self::DateInstant,
         Self::Mid,
+    ];
+
+    /// Every order, as the help lists them.
+    pub const SORTS: [Self; 5] = [
+        Self::SortNewestFirst,
+        Self::SortOldestFirst,
+        Self::SortTitle,
+        Self::SortSender,
+        Self::SortRelevance,
     ];
 
     /// The option as the query language names its field, the orders
@@ -263,7 +447,7 @@ pub fn pim_capability_support(
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
+    use alloc::{string::ToString, vec::Vec};
 
     use crate::capability::*;
 
@@ -275,6 +459,78 @@ mod tests {
         assert_eq!("envelope.search.mid", mid.to_string());
         let newest = PimCapability::Search(PimSearchOption::SortNewestFirst);
         assert_eq!("envelope.search.sort.newest-first", newest.to_string());
+    }
+
+    /// The keys Cardamum and Calendula 1.0.0 print, in their order.
+    const KEYS: [&str; 33] = [
+        "addressbook.list",
+        "addressbook.create",
+        "addressbook.create.id",
+        "addressbook.update",
+        "addressbook.delete",
+        "addressbook.update.description",
+        "addressbook.update.color",
+        "card.list",
+        "card.read",
+        "card.search",
+        "card.search.sort",
+        "card.add",
+        "card.update",
+        "card.delete",
+        "card.update.if-match",
+        "card.delete.if-match",
+        "calendar.list",
+        "calendar.create",
+        "calendar.create.id",
+        "calendar.update",
+        "calendar.delete",
+        "calendar.update.description",
+        "calendar.update.color",
+        "event.list",
+        "event.read",
+        "event.search",
+        "event.add",
+        "event.update",
+        "event.delete",
+        "event.update.if-match",
+        "event.delete.if-match",
+        "event.add.online-meeting",
+        "event.update.send-updates",
+    ];
+
+    #[test]
+    fn the_keys_of_cards_and_events_read_back_as_the_applications_print_them() {
+        let own = NAMES
+            .iter()
+            .filter(|(capability, _)| capability.domain() != PimDomain::Mail)
+            .map(|(capability, _)| capability.to_string());
+        assert_eq!(Vec::from(KEYS), Vec::from_iter(own));
+        for key in KEYS {
+            let capability = key.parse::<PimCapability>().unwrap();
+            assert_eq!(key, capability.to_string());
+        }
+    }
+
+    #[test]
+    fn a_search_option_reads_back_and_an_unknown_name_does_not() {
+        let options = PimSearchOption::CLAUSES
+            .iter()
+            .chain(&PimSearchOption::SORTS);
+        for option in options {
+            let search = PimCapability::Search(*option);
+            assert_eq!(Ok(search), search.to_string().parse());
+        }
+        for name in ["", "card", "envelope.search.size", "Card.List"] {
+            assert_eq!(Err(PimCapabilityParseError), name.parse::<PimCapability>());
+        }
+    }
+
+    #[test]
+    fn a_capability_belongs_to_the_domain_of_its_item() {
+        assert_eq!(PimDomain::Contact, PimCapability::CardSearchSort.domain());
+        assert_eq!(PimDomain::Calendar, PimCapability::EventAdd.domain());
+        let mid = PimCapability::Search(PimSearchOption::Mid);
+        assert_eq!(PimDomain::Mail, mid.domain());
     }
 
     #[test]

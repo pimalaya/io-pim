@@ -48,6 +48,34 @@ pub enum PimErrorCode {
     Busy = 16,
     /// The backend cannot search a clause of the query.
     SearchUnsupported = 17,
+    /// No address book answers to the id.
+    AddressbookNotFound = 18,
+    /// An address book of that id exists already.
+    AddressbookDuplicate = 19,
+    /// No card answers to the id in the address book.
+    CardNotFound = 20,
+    /// A card could not be read.
+    CardUnreadable = 21,
+    /// A card cannot be stored as it is.
+    CardInvalid = 22,
+    /// No calendar answers to the id.
+    CalendarNotFound = 23,
+    /// A calendar of that id exists already.
+    CalendarDuplicate = 24,
+    /// No event answers to the id in the calendar.
+    EventNotFound = 25,
+    /// An event could not be read.
+    EventUnreadable = 26,
+    /// An event cannot be stored as it is.
+    EventInvalid = 27,
+    /// The item is no longer at the version the write names.
+    PreconditionFailed = 28,
+    /// The collection holds an item of that `UID` already.
+    ItemDuplicate = 29,
+    /// The body of the item is not local yet.
+    BodyPending = 30,
+    /// The backend does not read the token of a page.
+    PageTokenInvalid = 31,
 }
 
 impl PimErrorCode {
@@ -70,6 +98,20 @@ impl PimErrorCode {
             Self::MessageNotFound => "message-not-found",
             Self::Busy => "busy",
             Self::SearchUnsupported => "search-unsupported",
+            Self::AddressbookNotFound => "addressbook-not-found",
+            Self::AddressbookDuplicate => "addressbook-duplicate",
+            Self::CardNotFound => "card-not-found",
+            Self::CardUnreadable => "card-unreadable",
+            Self::CardInvalid => "card-invalid",
+            Self::CalendarNotFound => "calendar-not-found",
+            Self::CalendarDuplicate => "calendar-duplicate",
+            Self::EventNotFound => "event-not-found",
+            Self::EventUnreadable => "event-unreadable",
+            Self::EventInvalid => "event-invalid",
+            Self::PreconditionFailed => "precondition-failed",
+            Self::ItemDuplicate => "item-duplicate",
+            Self::BodyPending => "body-pending",
+            Self::PageTokenInvalid => "page-token-invalid",
         }
     }
 }
@@ -84,8 +126,9 @@ pub struct PimError {
     pub text: String,
     /// The causes, outermost first.
     pub sources: Vec<String>,
-    /// The error a backend of the host's own failed with, for the host to
-    /// read back what the code does not name; `None` from a binding.
+    /// The error the backend failed with, for the host to read back what the
+    /// code does not name: a store its own, a write what it did before
+    /// failing ([`PimNoted`](crate::collection::PimNoted)).
     pub origin: Option<Box<dyn Error + Send + Sync>>,
 }
 

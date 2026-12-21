@@ -70,8 +70,8 @@ impl<B> PimBackends<B> {
         }
     }
 
-    /// Runs `capability` on the backend under `id`, whether it serves it
-    /// or not.
+    /// Runs `capability` on the backend under `id`, refused when it does not
+    /// serve it, no other backend tried.
     pub fn set_override(&mut self, capability: PimCapability, id: impl Into<BackendId>) {
         let id = id.into();
         match self
@@ -127,25 +127,30 @@ impl<B: PimSupports> PimBackends<B> {
     /// The position of the backend running a capability served by one of
     /// `capabilities`: the one named for the first, else the first
     /// backend serving any; fails coded
-    /// [`Unsupported`](PimErrorCode::Unsupported) without one.
+    /// [`Unsupported`](PimErrorCode::Unsupported), nothing opened, without
+    /// one, or when the one named serves none of them.
     pub fn position(&self, capabilities: &[PimCapability]) -> Result<usize> {
         let Some(&first) = capabilities.first() else {
             return Err(PimError::new(PimErrorCode::Unsupported, "no capability"));
         };
 
-        if let Some((_, id)) = self.overrides.iter().find(|(known, _)| *known == first) {
-            let position = self.entries.iter().position(|(known, _)| known == id);
-            return position.ok_or_else(|| {
-                let text = alloc::format!("backend {id} not found for {first}");
-                PimError::new(PimErrorCode::Unsupported, text)
-            });
-        }
-
-        let position = self.entries.iter().position(|(_, backend)| {
+        let serves = |backend: &B| {
             let mut capabilities = capabilities.iter();
             capabilities.any(|capability| backend.supports(*capability))
-        });
+        };
 
+        if let Some((_, id)) = self.overrides.iter().find(|(known, _)| *known == first) {
+            let position = self.entries.iter().position(|(known, _)| known == id);
+            let refusal = match position {
+                Some(position) if serves(&self.entries[position].1) => return Ok(position),
+                Some(_) => alloc::format!("backend {id} does not serve {first}"),
+                None => alloc::format!("backend {id} not found for {first}"),
+            };
+            return Err(PimError::new(PimErrorCode::Unsupported, refusal));
+        }
+
+        let mut entries = self.entries.iter();
+        let position = entries.position(|(_, backend)| serves(backend));
         position.ok_or_else(|| PimError::new(PimErrorCode::Unsupported, first))
     }
 
@@ -197,6 +202,17 @@ impl<B: PimSupports> PimBackends<B> {
 /// delegation, attributes in `where` clauses being unstable: alias that
 /// type to [`PimNone`](crate::endpoint::PimNone) when its feature is off
 /// (`#[cfg(not(feature = "imap"))] type ImapConfig = PimNone;`).
+///
+/// A variant delegates the capabilities of the domains named after its
+/// type, separated by spaces, of mail alone when it names none; those of
+/// another domain are refused, declared by its binding or not, before its
+/// session opens. A binding thus implements the traits of the domains its
+/// variant names, not the others:
+///
+/// ```ignore
+/// Carddav(PimEndpoint<CarddavConfig>: contact),
+/// Jmap(PimEndpoint<JmapConfig>: mail contact calendar),
+/// ```
 #[macro_export]
 macro_rules! pim_backend {
     (
@@ -204,7 +220,7 @@ macro_rules! pim_backend {
         $vis:vis enum $name:ident {
             $(
                 $(#[$vattr:meta])*
-                $variant:ident($ty:ty)
+                $variant:ident($ty:ty $(: $($domain:ident)+)?)
             ),* $(,)?
         }
     ) => {
@@ -223,7 +239,18 @@ macro_rules! pim_backend {
                     $(
                         $(#[$vattr])*
                         Self::$variant(backend) => {
-                            $crate::endpoint::PimSupports::supports(backend, capability)
+                            let named = match capability.domain() {
+                                $crate::capability::PimDomain::Mail => {
+                                    $crate::__pim_if_domain!(mail [$($($domain)+)?] { true } { false })
+                                }
+                                $crate::capability::PimDomain::Contact => {
+                                    $crate::__pim_if_domain!(contact [$($($domain)+)?] { true } { false })
+                                }
+                                $crate::capability::PimDomain::Calendar => {
+                                    $crate::__pim_if_domain!(calendar [$($($domain)+)?] { true } { false })
+                                }
+                            };
+                            named && $crate::endpoint::PimSupports::supports(backend, capability)
                         }
                     )*
                 }
@@ -333,8 +360,33 @@ macro_rules! pim_backend {
         }
 
         $crate::__pim_capabilities!(__pim_delegate {
-            $name [$([$(#[$vattr])* $variant ($ty)])*]
+            $name [$([$(#[$vattr])* $variant ($ty) [$($($domain)+)?]])*]
         });
+    };
+}
+
+/// Expands to the first braces when `$domain` is one of the domains a
+/// variant names, to the second otherwise; a variant naming none serves
+/// mail.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __pim_if_domain {
+    (mail [] { $($yes:tt)* } $no:tt) => { $($yes)* };
+    ($domain:ident [] $yes:tt { $($no:tt)* }) => { $($no)* };
+    (mail [mail $($rest:ident)*] { $($yes:tt)* } $no:tt) => { $($yes)* };
+    (contact [contact $($rest:ident)*] { $($yes:tt)* } $no:tt) => { $($yes)* };
+    (calendar [calendar $($rest:ident)*] { $($yes:tt)* } $no:tt) => { $($yes)* };
+    ($domain:ident [mail] $yes:tt { $($no:tt)* }) => { $($no)* };
+    ($domain:ident [contact] $yes:tt { $($no:tt)* }) => { $($no)* };
+    ($domain:ident [calendar] $yes:tt { $($no:tt)* }) => { $($no)* };
+    ($domain:ident [mail $($rest:ident)+] $yes:tt $no:tt) => {
+        $crate::__pim_if_domain! { $domain [$($rest)+] $yes $no }
+    };
+    ($domain:ident [contact $($rest:ident)+] $yes:tt $no:tt) => {
+        $crate::__pim_if_domain! { $domain [$($rest)+] $yes $no }
+    };
+    ($domain:ident [calendar $($rest:ident)+] $yes:tt $no:tt) => {
+        $crate::__pim_if_domain! { $domain [$($rest)+] $yes $no }
     };
 }
 
@@ -344,13 +396,13 @@ macro_rules! __pim_delegate {
     (
         { $name:ident $variants:tt }
         $([
-            $ep:ident $epl:ident $cap:ident $capl:ident $method:ident
-            [$($route:ident)+] ($params:ty) ($out:ty)
+            $domain:ident $ep:ident $epl:ident $cap:ident $capl:ident $method:ident
+            [$first:ident $($route:ident)*] ($params:ty) ($out:ty)
         ])*
     ) => {
         $(
             $crate::__pim_delegate_one! {
-                $name $variants $ep $epl $method ($params) ($out)
+                $name $variants $domain $first $ep $epl $method ($params) ($out)
             }
         )*
     };
@@ -360,14 +412,18 @@ macro_rules! __pim_delegate {
 #[macro_export]
 macro_rules! __pim_delegate_one {
     (
-        $name:ident [$([$(#[$vattr:meta])* $variant:ident ($ty:ty)])*]
-        $ep:ident $epl:ident $method:ident ($params:ty) ($out:ty)
+        $name:ident [$([$(#[$vattr:meta])* $variant:ident ($ty:ty) $domains:tt])*]
+        $domain:ident $first:ident $ep:ident $epl:ident $method:ident ($params:ty) ($out:ty)
     ) => {
         impl<V> $crate::endpoint::$ep<V> for $name
         where
-            $($ty: $crate::endpoint::$ep<V>,)*
+            $(
+                $crate::__pim_if_domain!(
+                    $domain $domains { $ty } { $crate::endpoint::PimEndpoint<$crate::endpoint::PimNone> }
+                ): $crate::endpoint::$ep<V>,
+            )*
         {
-            #[allow(unused_doc_comments)]
+            #[allow(unused_doc_comments, unused_variables)]
             fn $method(
                 &mut self,
                 io: ::io_free::io::Io<V>,
@@ -378,9 +434,14 @@ macro_rules! __pim_delegate_one {
                     match self {
                         $(
                             $(#[$vattr])*
-                            Self::$variant(backend) => {
-                                $crate::endpoint::$ep::$method(backend, io, memo, params).await
-                            }
+                            Self::$variant(backend) => $crate::__pim_if_domain! {
+                                $domain $domains
+                                { $crate::endpoint::$ep::$method(backend, io, memo, params).await }
+                                { $crate::backends::pim_unserved(
+                                    backend,
+                                    $crate::capability::PimCapability::$first,
+                                ) }
+                            },
                         )*
                     }
                 }
@@ -389,9 +450,13 @@ macro_rules! __pim_delegate_one {
 
         impl<V> $crate::endpoint::$epl<V> for $name
         where
-            $($ty: $crate::endpoint::$epl<V>,)*
+            $(
+                $crate::__pim_if_domain!(
+                    $domain $domains { $ty } { $crate::endpoint::PimEndpoint<$crate::endpoint::PimNone> }
+                ): $crate::endpoint::$epl<V>,
+            )*
         {
-            #[allow(unused_doc_comments)]
+            #[allow(unused_doc_comments, unused_variables)]
             async fn $method(
                 &mut self,
                 io: ::io_free::io::Io<V>,
@@ -401,14 +466,26 @@ macro_rules! __pim_delegate_one {
                 match self {
                     $(
                         $(#[$vattr])*
-                        Self::$variant(backend) => {
-                            $crate::endpoint::$epl::$method(backend, io, memo, params).await
-                        }
+                        Self::$variant(backend) => $crate::__pim_if_domain! {
+                            $domain $domains
+                            { $crate::endpoint::$epl::$method(backend, io, memo, params).await }
+                            { $crate::backends::pim_unserved(
+                                backend,
+                                $crate::capability::PimCapability::$first,
+                            ) }
+                        },
                     )*
                 }
             }
         }
     };
+}
+
+/// The refusal of `capability` by a variant whose domains leave it out,
+/// nothing asked of its endpoint.
+#[doc(hidden)]
+pub fn pim_unserved<B, T>(_backend: &B, capability: PimCapability) -> Result<T> {
+    Err(PimError::new(PimErrorCode::Unsupported, capability))
 }
 
 #[cfg(test)]
