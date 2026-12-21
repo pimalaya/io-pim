@@ -1,0 +1,32 @@
+---
+cairn: tasks
+change: the-family-on-endpoints
+---
+
+- [x] Inventory of the family against Himalaya `coroutine-v2` (2026-12-20)
+- [x] Six read-only surveys: Cardamum, Calendula, Carillon, Neverest, Android, Pimalaya Server (2026-12-20)
+- [x] Plan per application and library actions grouped (proposal.md)
+- [x] Owner answers R1 to R5, R7, R8 (2026-12-20, two rounds)
+- [ ] R6: decide how watch and sync run, from how Himalaya runs its sessions; report to the owner on 2026-12-21
+- [ ] L0: Himalaya's in-flight work committed, pimalaya-cli committed, `coroutine-v2` merged, io-pim and io-pim-backends tagged
+- [ ] Ortie: relock, pimalaya-cli followed
+- [ ] Carillon: relock (io-maildir's time and env requests, `TimeYield::Wall`)
+- [ ] Neverest: relock
+- [ ] Android: relock
+- [ ] Carillon: mail sessions on endpoints (imap, jmap, gmail, msgraph, maildir)
+- [ ] io-pim: contacts domain; first binding (io-webdav CardDAV); io-pim-backends variant
+- [ ] Cardamum on endpoints, parity with v1.0.0
+- [ ] Contacts bindings by repetition: io-vdir, io-gpeople, io-jmap, io-msgraph, io-pimdir
+- [ ] io-pim: calendar domain; bindings: io-webdav CalDAV, io-vdir, io-gcal, io-jmap, io-msgraph, io-pimdir
+- [ ] Calendula on endpoints, parity with v1.0.0
+- [ ] io-pimdir: the queue, status, index and search glue shared; Himalaya, Cardamum and Calendula on it
+- [ ] io-pim: watch capabilities; io-imap and io-jmap waits; changes on every binding Carillon watches
+- [ ] io-net-std: a blocked read ended by the notifier; Carillon's net and time modules deleted
+- [ ] Carillon: watch on capabilities, contacts and calendar domains, pimdir
+- [ ] io-pim: sync capabilities; io-imap first
+- [ ] Throttle as a request (R7); body sink as a request
+- [ ] Neverest stage one: pool, delegation, IMAP connector in the binding; then gmail, msgraph, dav, gcal, gpeople
+- [ ] Android: catalogue (time, process, net opening TLS endpoints), mail sessions on endpoints, sync verbs, HTTP layer and throttle replaced
+- [ ] Tasks domain: io-gtasks, io-msgraph To Do, Android
+- [ ] R8: io-pimdir engine on io-free (2.0.0), Neverest stage two, Android's pumps
+- [ ] Each application: spec folded, log written, change of its own archived
