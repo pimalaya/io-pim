@@ -10,7 +10,12 @@ The capabilities an application reaches, the level a backend serves each at, the
 
 ### Requirement: Capabilities named and levelled
 
-io-pim SHALL name every capability an application reaches as `PimCapability`, its search options as `PimSearchOption`, and print each by pimdir STORAGE Annex B's name without the domain word (`message.move`, `envelope.search.sort.newest-first`). `PimSupport` SHALL give the level of a capability: `Full`, `Partial`, `Server` (left to what the server advertises once connected) or `None`, each but `Full` with its note.
+io-pim SHALL name every capability an application reaches as `PimCapability`, its search options as `PimSearchOption`, and print each by pimdir STORAGE Annex B's name without the domain word (`message.move`, `envelope.search.sort.newest-first`). `PimSupport` SHALL give the level of a capability: `Full`, `Partial`, `Server` (left to what the server advertises once connected) or `None`, each but `Full` with its note. A note SHALL be a short reason or limit a user reads, 50 characters at most, naming no application and no RFC or section number, as an application prints it in a capability listing and as the reason of a refusal.
+
+#### Scenario: A note read as a reason
+- GIVEN a backend declaring `vacation` as `None("the auto-reply lives on the provider")`
+- WHEN an application refuses `vacation` over it
+- THEN the note reads as the reason, 50 characters at most, naming no application and no RFC
 
 #### Scenario: A search option printed
 - GIVEN the search option `SortNewestFirst`

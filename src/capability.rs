@@ -201,7 +201,8 @@ impl PimSearchOption {
 }
 
 /// How well a backend serves a capability, the note saying what the
-/// level leaves out.
+/// level leaves out: a reason a user reads, 50 characters at most,
+/// naming no application and no RFC.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PimSupport {
     /// Served with the result every declarer gives.
