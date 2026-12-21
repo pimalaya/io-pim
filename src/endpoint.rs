@@ -225,8 +225,9 @@ impl<C: PimBackend + PimCapabilities> PimSupports for PimEndpoint<C> {
 /// Its futures are `Send`; [`PimEndpointSessionLocal`] is the variant for
 /// an endpoint whose are not.
 pub trait PimEndpointSession<V>: Send {
-    /// Opens the session when none is kept, as a call would, and closes it
-    /// again for a binding keeping none.
+    /// Opens the session when none is kept or the one kept is lost, as a
+    /// call would, and keeps it until the next call, which closes it for a
+    /// binding keeping none.
     fn open(&mut self, io: Io<V>, memo: &mut PimMemo) -> impl Future<Output = Result<()>> + Send;
 
     /// Closes the session kept, if any.
@@ -239,7 +240,8 @@ pub trait PimEndpointSession<V>: Send {
 /// [`PimEndpointSession`] for an endpoint whose futures are not `Send`.
 #[allow(async_fn_in_trait)]
 pub trait PimEndpointSessionLocal<V> {
-    /// Opens the session when none is kept, as a call would.
+    /// Opens the session when none is kept or the one kept is lost, and
+    /// keeps it, as [`PimEndpointSession::open`] does.
     async fn open(&mut self, io: Io<V>, memo: &mut PimMemo) -> Result<()>;
 
     /// Closes the session kept, if any.
@@ -250,7 +252,7 @@ pub trait PimEndpointSessionLocal<V> {
 }
 
 macro_rules! endpoint_session_impl {
-    ($trait:ident, $open:ident, $ready:ident, $settle:ident, $drop:ident, $($send:tt)*) => {
+    ($trait:ident, $open:ident, $ready:ident, $drop:ident, $($send:tt)*) => {
         impl<V: Yields<ProcessExec>, C: $open<V>> $trait<V> for PimEndpoint<C> {
             fn open(
                 &mut self,
@@ -258,8 +260,9 @@ macro_rules! endpoint_session_impl {
                 memo: &mut PimMemo,
             ) -> impl Future<Output = Result<()>> $($send)* {
                 async move {
+                    self.in_use |= self.session.as_ref().is_some_and(PimSession::is_lost);
                     self.$ready(io, memo).await?;
-                    self.$settle(io, true).await;
+                    self.in_use = false;
                     Ok(())
                 }
             }
@@ -300,7 +303,6 @@ endpoint_session_impl!(
     PimEndpointSession,
     PimSessionOpen,
     ready,
-    settle,
     drop_session,
     + Send
 );
@@ -308,7 +310,6 @@ endpoint_session_impl!(
     PimEndpointSessionLocal,
     PimSessionOpenLocal,
     ready_local,
-    settle_local,
     drop_session_local,
 );
 
@@ -655,6 +656,26 @@ mod tests {
         list(&mut endpoint, &mut memo, "good", usize::MAX);
         assert!(!endpoint.is_open());
         assert_eq!((2, 2), counts(&endpoint));
+    }
+
+    #[test]
+    fn a_session_opened_ahead_is_kept_until_the_next_call() {
+        let command = CommandConfig::Shell(String::from("pass show test"));
+        let mut memo = PimMemo::from([(command, SecretString::from("good"))]);
+        let mut endpoint = endpoint(Fake::<false>::default());
+
+        for _ in 0..2 {
+            let opening = pin!(PimEndpointSession::open(&mut endpoint, IO, &mut memo));
+            let mut buffer = ReadBufferNone::default();
+            let mut pump = Pump::<Hand, _, _>::new(opening, &mut buffer);
+            assert!(matches!(pump.resume(), PumpState::Complete(Ok(()))));
+        }
+        assert!(endpoint.is_open());
+        assert_eq!((1, 0), counts(&endpoint));
+
+        list(&mut endpoint, &mut memo, "good", usize::MAX);
+        assert!(!endpoint.is_open());
+        assert_eq!((1, 1), counts(&endpoint));
     }
 
     #[test]
