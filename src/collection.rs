@@ -139,10 +139,11 @@ pub struct PimItemListParams<'a> {
 
 /// A listing of items, or a page of one.
 ///
-/// A page is cut over the places of the listing, an item that could not
-/// be read holding one: a page may hold fewer items than asked and be
-/// followed by another. An error of the whole listing, tied to no place,
-/// comes with the first page alone.
+/// A page is cut over the places of the listing. A backend paging at its
+/// server gives an item that could not be read a place: a page may hold
+/// fewer items than asked and be followed by another. One reading the
+/// whole collection to page it itself names them all with the first page,
+/// as any backend does an error of the whole listing.
 #[derive(Debug, Default)]
 pub struct PimItems {
     /// The items, in the order the backend lists them.

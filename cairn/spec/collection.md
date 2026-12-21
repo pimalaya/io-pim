@@ -28,7 +28,7 @@ An item whose body is not local, or cannot be read, SHALL have no contents, and 
 
 ### Requirement: A page counts places
 
-A page SHALL be cut over the places of a listing, an item that cannot be read holding one, and `PimItems::more` SHALL say whether places follow the page. The error of such an item SHALL name its id, or none when the backend cannot tell it. The error of a listing itself SHALL have no id, and an error tied to no place SHALL come with the first page alone.
+A page SHALL be cut over the places of a listing, and `PimItems::more` SHALL say whether places follow the page. A backend paging at its server or in its index SHALL give an item that cannot be read a place of its own, its error coming with the page holding it. A backend reading the whole collection to page it itself (CardDAV, vdir) SHALL give places to the items read alone, the error of every other coming with the first page. The error of an item SHALL name its id, or none when the backend cannot tell it. The error of a listing itself SHALL have no id and come with the first page alone.
 
 #### Scenario: A card listed with an unreadable neighbour
 - GIVEN an address book of three cards, the second of which the server answers unreadable
