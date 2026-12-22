@@ -134,6 +134,7 @@ dependencies = [
 [[package]]
 name = "io-free"
 version = "0.1.0"
+source = "git+https://github.com/pimalaya/io-free?branch=master#c0fbb19ffea0f2c8f80371deb1fb09f8ea0eab60"
 
 [[package]]
 name = "io-fs"

@@ -32,7 +32,7 @@ std = []
 
 [patch.crates-io]
 io-env = { git = "https://github.com/pimalaya/io-env", branch = "master" }
-io-free.path = "../io-free"
+io-free = { git = "https://github.com/pimalaya/io-free", branch = "master" }
 io-fs = { git = "https://github.com/pimalaya/io-fs", branch = "master" }
 io-notify = { git = "https://github.com/pimalaya/io-notify", branch = "master" }
 io-process = { git = "https://github.com/pimalaya/io-process", branch = "master" }
