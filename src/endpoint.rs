@@ -51,6 +51,7 @@ use crate::{
         vacation::{PimVacationGet, PimVacationGetLocal, PimVacationSet, PimVacationSetLocal},
     },
     session::{PimBackend, PimSession, PimSessionOpen, PimSessionOpenLocal},
+    watch::{PimWatch, PimWatchLocal, PimWatchParams},
 };
 
 /// The passwords printed by secret commands, by command: resolved once for
@@ -326,6 +327,94 @@ endpoint_session_impl!(
     ready_local,
     drop_session_local,
 );
+
+/// The binding's watch on an endpoint, the session and secret kept: a
+/// failure closes the session as a capability's does.
+///
+/// Its futures are `Send`; [`PimEndpointWatchLocal`] is the variant for an
+/// endpoint whose are not.
+pub trait PimEndpointWatch<V>: Send {
+    /// What the binding knows of the collection.
+    type Cursor: Send;
+
+    /// Runs [`PimWatch::watch`], opening the session when none is kept.
+    fn watch(
+        &mut self,
+        io: Io<V>,
+        memo: &mut PimMemo,
+        params: &PimWatchParams<'_>,
+        cursor: &mut Option<Self::Cursor>,
+    ) -> impl Future<Output = Result<()>> + Send;
+}
+
+/// [`PimEndpointWatch`] for an endpoint whose futures are not `Send`.
+#[allow(async_fn_in_trait)]
+pub trait PimEndpointWatchLocal<V> {
+    /// What the binding knows of the collection.
+    type Cursor;
+
+    /// Runs [`PimWatchLocal::watch`], opening the session when none is
+    /// kept.
+    async fn watch(
+        &mut self,
+        io: Io<V>,
+        memo: &mut PimMemo,
+        params: &PimWatchParams<'_>,
+        cursor: &mut Option<Self::Cursor>,
+    ) -> Result<()>;
+}
+
+impl<V, C> PimEndpointWatch<V> for PimEndpoint<C>
+where
+    V: Yields<ProcessExec>,
+    C: PimSessionOpen<V> + PimWatch<V>,
+{
+    type Cursor = <C as PimWatch<V>>::Cursor;
+
+    async fn watch(
+        &mut self,
+        io: Io<V>,
+        memo: &mut PimMemo,
+        params: &PimWatchParams<'_>,
+        cursor: &mut Option<Self::Cursor>,
+    ) -> Result<()> {
+        self.ready(io, memo).await?;
+        let output = match &mut self.session {
+            Some(session) => {
+                <C as PimWatch<V>>::watch(&self.config, io, session, params, cursor).await
+            }
+            None => Err(session_gone()),
+        };
+        self.settle(io, output.is_ok()).await;
+        output
+    }
+}
+
+impl<V, C> PimEndpointWatchLocal<V> for PimEndpoint<C>
+where
+    V: Yields<ProcessExec>,
+    C: PimSessionOpenLocal<V> + PimWatchLocal<V>,
+{
+    type Cursor = <C as PimWatchLocal<V>>::Cursor;
+
+    async fn watch(
+        &mut self,
+        io: Io<V>,
+        memo: &mut PimMemo,
+        params: &PimWatchParams<'_>,
+        cursor: &mut Option<Self::Cursor>,
+    ) -> Result<()> {
+        self.ready_local(io, memo).await?;
+        let output = match &mut self.session {
+            Some(session) => {
+                <C as PimWatchLocal<V>>::watch(&self.config, io, session, params, cursor).await
+            }
+            None => Err(session_gone()),
+        };
+        self.settle_local(io, output.is_ok()).await;
+        output
+    }
+}
 
 /// Declares, for each capability of the list, the endpoint trait in its
 /// two variants and their impls on [`PimEndpoint`].

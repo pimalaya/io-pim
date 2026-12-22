@@ -76,6 +76,9 @@ pub enum PimErrorCode {
     BodyPending = 30,
     /// The backend does not read the token of a page.
     PageTokenInvalid = 31,
+    /// The connection to the backend was lost: the stream ended, the
+    /// network failed or a command timed out.
+    Disconnected = 32,
 }
 
 impl PimErrorCode {
@@ -112,6 +115,7 @@ impl PimErrorCode {
             Self::ItemDuplicate => "item-duplicate",
             Self::BodyPending => "body-pending",
             Self::PageTokenInvalid => "page-token-invalid",
+            Self::Disconnected => "disconnected",
         }
     }
 }

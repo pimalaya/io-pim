@@ -13,10 +13,12 @@ use crate::{
     capability::PimCapability,
     endpoint::{
         PimEndpointMessageFile, PimEndpointMessageFileLocal, PimEndpointSession,
-        PimEndpointSessionLocal, PimEndpointSubmit, PimEndpointSubmitLocal, PimSupports,
+        PimEndpointSessionLocal, PimEndpointSubmit, PimEndpointSubmitLocal, PimEndpointWatch,
+        PimEndpointWatchLocal, PimMemo, PimSupports,
     },
     error::{PimError, Result},
     mail::message::{PimMessageAddParams, PimMessageFileParams, PimSubmitParams},
+    watch::{PimWatchIo, PimWatchOptions, PimWatchParams, pim_watch, pim_watch_local},
 };
 
 /// What a send did with its copy.
@@ -166,6 +168,25 @@ macro_rules! __pim_run_traits {
                 }
                 kept
             }
+
+            /// Watches a collection on `endpoint`, its own endpoint sharing
+            /// the account's `memo`, until the app interrupts it
+            /// ([`pim_watch`](crate::watch::pim_watch)); its events reach
+            /// the app's events module.
+            fn watch<P>(
+                &mut self,
+                endpoint: &mut P,
+                memo: &mut PimMemo,
+                params: &PimWatchParams<'_>,
+                cursor: &mut Option<P::Cursor>,
+                opts: PimWatchOptions,
+            ) -> Result<()>
+            where
+                Self::Vocab: PimWatchIo,
+                P: PimEndpointSessionLocal<Self::Vocab> + PimEndpointWatchLocal<Self::Vocab>,
+            {
+                self.run(|io| pim_watch_local(io, endpoint, memo, params, cursor, opts))
+            }
         }
 
         impl<R: Run> PimRun for R {}
@@ -284,6 +305,23 @@ macro_rules! __pim_run_traits {
                     }
                     kept
                 }
+            }
+
+            /// Watches a collection on `endpoint`, as [`PimRun::watch`]
+            /// does.
+            fn watch<P>(
+                &mut self,
+                endpoint: &mut P,
+                memo: &mut PimMemo,
+                params: &PimWatchParams<'_>,
+                cursor: &mut Option<P::Cursor>,
+                opts: PimWatchOptions,
+            ) -> impl Future<Output = Result<()>> + Send
+            where
+                Self::Vocab: PimWatchIo,
+                P: PimEndpointSession<Self::Vocab> + PimEndpointWatch<Self::Vocab>,
+            {
+                self.run(|io| pim_watch(io, endpoint, memo, params, cursor, opts))
             }
         }
 

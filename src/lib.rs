@@ -52,6 +52,16 @@
 //! resolved once) and the session it opened, kept across calls and closed
 //! after a failure.
 //!
+//! ## Watch
+//!
+//! A binding follows a collection on a lent session
+//! ([`watch::PimWatch`]), emitting what changed as io-free events
+//! ([`watch::PimEvent`]) and moving a cursor its caller lends;
+//! [`watch::pim_watch`] runs it on its own endpoint, reopening the session
+//! after each failure with a doubling delay, the cursor kept or dropped by
+//! the failure's code. [`run::PimRun::watch`] runs it on an app, whose
+//! events module is handed the events.
+//!
 //! ## Backends
 //!
 //! An application lists its endpoints in an enum
@@ -118,3 +128,4 @@ pub mod pool;
 pub mod run;
 pub mod sasl;
 pub mod session;
+pub mod watch;

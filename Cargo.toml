@@ -21,6 +21,7 @@ chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 io-free = { version = "0.1", default-features = false }
 io-process = { version = "0.1", default-features = false }
 io-sasl = { version = "0.3", default-features = false, features = ["client", "scram"] }
+io-time = { version = "0.1", default-features = false }
 mime-rs = { version = "0.2", default-features = false, features = ["encoding", "parser"] }
 pimalaya-config = { version = "0.6", default-features = false }
 secrecy = { version = "0.10", default-features = false }
@@ -31,8 +32,9 @@ std = []
 
 [patch.crates-io]
 io-env = { git = "https://github.com/pimalaya/io-env", branch = "master" }
-io-free = { git = "https://github.com/pimalaya/io-free", branch = "master" }
+io-free.path = "../io-free"
 io-fs = { git = "https://github.com/pimalaya/io-fs", branch = "master" }
 io-notify = { git = "https://github.com/pimalaya/io-notify", branch = "master" }
 io-process = { git = "https://github.com/pimalaya/io-process", branch = "master" }
+io-time = { git = "https://github.com/pimalaya/io-time", branch = "master" }
 pimalaya-config = { git = "https://github.com/pimalaya/config", branch = "coroutine-v2" }
