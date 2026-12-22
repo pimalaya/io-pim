@@ -10,7 +10,9 @@ Following a collection for as long as the host lets it: a binding's watch on a l
 
 ### Requirement: A binding watches a collection on a lent session
 
-A binding SHALL watch one collection (`PimWatch::watch`, `PimWatchLocal` for futures that are not `Send`) on the session its caller lends, from a cursor the caller lends and keeps (`Option<Cursor>`). It SHALL emit `PimWatchSession::Watching` once the collection is read, then each batch of changes as `PimEvent::Changes`, in order, and SHALL move the cursor once a batch is emitted, so that the cursor accounts for every change handed over however the watch ends. Given no cursor it SHALL read the collection and set the cursor, emitting no change; given a cursor the backend no longer follows from, it SHALL read the collection again and emit the difference, without failing for it. A failure from the network SHALL be coded `disconnected`. The watch SHALL own no stop flag: the host ends it by interrupting the binding's wait, and it SHALL return `Ok`.
+A binding SHALL watch one collection (`PimWatch::watch`, `PimWatchLocal` for futures that are not `Send`) on the session its caller lends, from a cursor the caller lends and keeps (`Option<Cursor>`). It SHALL emit `PimWatchSession::Watching` once the collection is read, then each batch of changes as `PimEvent::Changes`, in order, and SHALL move the cursor once a batch is emitted, so that the cursor accounts for every change handed over however the watch ends. Given no cursor it SHALL read the collection and set the cursor, emitting no change; given a cursor the backend no longer follows from, it SHALL read the collection again without failing for it, and SHALL emit the difference when the ids of the old cursor still name the same items (an expired JMAP state, a DAV sync token), or take the reading as a new cursor and emit nothing when they do not (an IMAP mailbox recreated under another UIDVALIDITY). A failure from the network SHALL be coded `disconnected`. The watch SHALL own no stop flag: the host ends it by interrupting the binding's wait, and it SHALL return `Ok`.
+
+What the watch follows SHALL be given by `PimWatchParams`: the collection, `poll` (read again on that interval instead of waiting for the server) and `idle` (how long one wait for the server lasts before it is renewed, the binding's default when `None`, ignored by a binding whose wait needs no renewal and when polling).
 
 A change SHALL be keyed by the backend's id: `Added`, `Removed` (deleted or moved away), `Edited`, and `FlagsAdded` or `FlagsRemoved` with the flags.
 
@@ -20,9 +22,14 @@ A change SHALL be keyed by the backend's id: `Added`, `Removed` (deleted or move
 - THEN the batch was handed over and the cursor accounts for it
 
 #### Scenario: An expired cursor
-- GIVEN a cursor the backend no longer follows from
+- GIVEN a cursor the backend no longer follows from, whose ids still name the same items
 - WHEN the watch starts
 - THEN it reads the collection again and emits what differs, and does not fail
+
+#### Scenario: A collection recreated
+- GIVEN an IMAP cursor whose mailbox was recreated under another UIDVALIDITY
+- WHEN the watch starts
+- THEN it reads the mailbox again as its new cursor, emits no change, and does not fail
 
 ### Requirement: A watch retries by the code of its failure
 

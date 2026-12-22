@@ -100,6 +100,10 @@ pub struct PimWatchParams<'a> {
     /// Read again every so often instead of waiting for the server, for a
     /// server whose own notification cannot be trusted; `None` waits.
     pub poll: Option<Duration>,
+    /// How long one wait for the server lasts before it is renewed (an
+    /// IMAP IDLE), the binding's own default when `None`; ignored by a
+    /// binding whose wait needs no renewal, and when polling.
+    pub idle: Option<Duration>,
 }
 
 /// The delays of [`pim_watch`] between two tries.
@@ -137,8 +141,11 @@ impl<V: Yields<ProcessExec> + TimeIo + Emits<PimEvent>> PimWatchIo for V {}
 /// once emitted, so the cursor accounts for every change handed over
 /// however the watch ends. Given `None`, it reads the collection and sets
 /// the cursor, emitting nothing; given a cursor the backend no longer
-/// follows from, it reads the collection again and emits the difference,
-/// never failing for it. A failure from the network is coded
+/// follows from, it reads the collection again, never failing for it, and
+/// emits the difference when the ids of the old cursor still name the same
+/// items (an expired JMAP state, a DAV sync token), or takes the reading
+/// as a new cursor silently when they do not (an IMAP mailbox recreated
+/// under another UIDVALIDITY). A failure from the network is coded
 /// [`Disconnected`](PimErrorCode::Disconnected).
 ///
 /// Its futures are `Send`; [`PimWatchLocal`] is the variant for a backend
@@ -429,6 +436,7 @@ mod tests {
         let params = PimWatchParams {
             collection: "INBOX",
             poll: None,
+            idle: None,
         };
         let (output, seen, slept) = run(&mut endpoint, &mut memo, &params, &mut cursor);
 
