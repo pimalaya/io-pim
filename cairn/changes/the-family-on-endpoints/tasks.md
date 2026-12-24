@@ -15,7 +15,7 @@ change: the-family-on-endpoints
 - [ ] Android: relock
 - [x] Carillon: mail sessions on endpoints (imap, jmap, gmail, msgraph, maildir); carillon 5428f9f, pushed (2026-12-22)
 - [x] R6 watch: decided in the brainstorm of 2026-12-22 (r6-c5.md); io-free events, io-pim `pim_watch`, io-imap watch, Carillon IMAP watch, signed and pushed (2026-12-22)
-- [x] JMAP watch through `pim_watch`, several collections on one session, silent renewal; io-pim, io-imap, io-jmap and Carillon committed locally with path pins (2026-12-24), not pushed
+- [x] JMAP watch through `pim_watch`, several collections on one session, silent renewal; io-pim, io-imap, io-jmap and Carillon, pushed (2026-12-24)
 - [ ] Sync: `enumerate`, `fetch` and conditional writes modelled on io-pimdir's `PimdirRemote`, rather than one `changes` capability (r6-c5.md, "Decisions of 2026-12-24"); postponed by the owner, the proposal to write first
 - [ ] io-pim: contacts domain; first binding (io-webdav CardDAV); io-pim-backends variant
 - [ ] Cardamum on endpoints, parity with v1.0.0
@@ -25,7 +25,8 @@ change: the-family-on-endpoints
 - [ ] io-pimdir: the queue, status, index and search glue shared; Himalaya, Cardamum and Calendula on it
 - [ ] io-pim: watch capabilities; io-imap and io-jmap waits; changes on every binding Carillon watches
 - [ ] io-net-std: a blocked read ended by the notifier; Carillon's net and time modules deleted
-- [ ] Carillon: watch on capabilities, contacts and calendar domains, pimdir
+- [x] Carillon: CalDAV, CardDAV, Google Calendar and Google People sessions on endpoints, so every network session is (2026-12-24)
+- [ ] Carillon: the polling watches (DAV, Google, Graph, Maildir) on `pim_watch`, to design with the sync, both needing each binding to tell its changes; pimdir
 - [ ] io-pim: sync capabilities; io-imap first
 - [ ] Throttle as a request (R7); body sink as a request
 - [ ] Neverest stage one: pool, delegation, IMAP connector in the binding; then gmail, msgraph, dav, gcal, gpeople
