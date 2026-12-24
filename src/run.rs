@@ -169,7 +169,7 @@ macro_rules! __pim_run_traits {
                 kept
             }
 
-            /// Watches a collection on `endpoint`, its own endpoint sharing
+            /// Watches collections on `endpoint`, its own endpoint sharing
             /// the account's `memo`, until the app interrupts it
             /// ([`pim_watch`](crate::watch::pim_watch)); its events reach
             /// the app's events module.
@@ -307,7 +307,7 @@ macro_rules! __pim_run_traits {
                 }
             }
 
-            /// Watches a collection on `endpoint`, as [`PimRun::watch`]
+            /// Watches collections on `endpoint`, as [`PimRun::watch`]
             /// does.
             fn watch<P>(
                 &mut self,

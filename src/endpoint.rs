@@ -51,7 +51,7 @@ use crate::{
         vacation::{PimVacationGet, PimVacationGetLocal, PimVacationSet, PimVacationSetLocal},
     },
     session::{PimBackend, PimSession, PimSessionOpen, PimSessionOpenLocal},
-    watch::{PimWatch, PimWatchLocal, PimWatchParams},
+    watch::{PimWatch, PimWatchEnd, PimWatchLocal, PimWatchParams},
 };
 
 /// The passwords printed by secret commands, by command: resolved once for
@@ -135,6 +135,19 @@ impl<C: PimBackend> PimEndpoint<C> {
     /// binding's own commands on it.
     pub fn session_mut(&mut self) -> Option<&mut C::Session> {
         self.session.as_mut()
+    }
+
+    /// Forgets the secret after a watch that asks for a fresh session or
+    /// had its secret refused.
+    fn refused(&self, memo: &mut PimMemo, watched: &Result<PimWatchEnd>) {
+        let refused = match watched {
+            Ok(end) => matches!(end, PimWatchEnd::Renew),
+            Err(err) => matches!(err.code, PimErrorCode::Secret),
+        };
+
+        if let (true, Some(secret)) = (refused, &self.secret) {
+            pim_secret_forget(memo, secret);
+        }
     }
 }
 
@@ -329,12 +342,14 @@ endpoint_session_impl!(
 );
 
 /// The binding's watch on an endpoint, the session and secret kept: a
-/// failure closes the session as a capability's does.
+/// failure closes the session as a capability's does, and so does a
+/// session to renew; the memo forgets the secret of a session to renew, or
+/// one refused while watching, so that the next opening resolves it again.
 ///
 /// Its futures are `Send`; [`PimEndpointWatchLocal`] is the variant for an
 /// endpoint whose are not.
 pub trait PimEndpointWatch<V>: Send {
-    /// What the binding knows of the collection.
+    /// What the binding knows of the collections.
     type Cursor: Send;
 
     /// Runs [`PimWatch::watch`], opening the session when none is kept.
@@ -344,13 +359,13 @@ pub trait PimEndpointWatch<V>: Send {
         memo: &mut PimMemo,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> impl Future<Output = Result<()>> + Send;
+    ) -> impl Future<Output = Result<PimWatchEnd>> + Send;
 }
 
 /// [`PimEndpointWatch`] for an endpoint whose futures are not `Send`.
 #[allow(async_fn_in_trait)]
 pub trait PimEndpointWatchLocal<V> {
-    /// What the binding knows of the collection.
+    /// What the binding knows of the collections.
     type Cursor;
 
     /// Runs [`PimWatchLocal::watch`], opening the session when none is
@@ -361,7 +376,7 @@ pub trait PimEndpointWatchLocal<V> {
         memo: &mut PimMemo,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> Result<()>;
+    ) -> Result<PimWatchEnd>;
 }
 
 impl<V, C> PimEndpointWatch<V> for PimEndpoint<C>
@@ -377,7 +392,7 @@ where
         memo: &mut PimMemo,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> Result<()> {
+    ) -> Result<PimWatchEnd> {
         self.ready(io, memo).await?;
         let output = match &mut self.session {
             Some(session) => {
@@ -385,7 +400,9 @@ where
             }
             None => Err(session_gone()),
         };
-        self.settle(io, output.is_ok()).await;
+        self.refused(memo, &output);
+        self.settle(io, matches!(output, Ok(PimWatchEnd::Interrupted)))
+            .await;
         output
     }
 }
@@ -403,7 +420,7 @@ where
         memo: &mut PimMemo,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> Result<()> {
+    ) -> Result<PimWatchEnd> {
         self.ready_local(io, memo).await?;
         let output = match &mut self.session {
             Some(session) => {
@@ -411,7 +428,9 @@ where
             }
             None => Err(session_gone()),
         };
-        self.settle_local(io, output.is_ok()).await;
+        self.refused(memo, &output);
+        self.settle_local(io, matches!(output, Ok(PimWatchEnd::Interrupted)))
+            .await;
         output
     }
 }

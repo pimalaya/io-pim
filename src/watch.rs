@@ -1,12 +1,13 @@
 //! # Watch
 //!
-//! Following a collection for as long as the host lets it. A binding
+//! Following collections for as long as the host lets it. A binding
 //! watches on the session the caller lends ([`PimWatch`]), handing each
 //! batch of changes over as a [`PimEvent`] it emits, and moving the cursor
 //! the caller lends once it did. [`pim_watch`] runs it on an endpoint
 //! ([`PimEndpointWatch`]): it opens the session, watches, and after a
-//! failure waits a doubling delay before trying again, the cursor kept or
-//! dropped by the failure's code, each step told as a [`PimEvent`].
+//! failure waits a doubling delay before trying again, each step told as a
+//! [`PimEvent`]. A session the binding asks to renew ([`PimWatchEnd`]) is
+//! opened again at once, silently.
 //!
 //! The watch owns no stop flag: the host ends it by interrupting the wait
 //! of the binding or the sleep between two tries, and it returns `Ok`.
@@ -23,6 +24,7 @@ use io_process::ProcessExec;
 use io_time::{TimeAsk, TimeIo};
 
 use crate::{
+    capability::PimDomain,
     endpoint::{
         PimEndpointSession, PimEndpointSessionLocal, PimEndpointWatch, PimEndpointWatchLocal,
         PimMemo,
@@ -44,11 +46,21 @@ pub const PIM_WATCH_HEALTHY: Duration = Duration::from_secs(60);
 /// What a watch emits.
 #[derive(Debug)]
 pub enum PimEvent {
-    /// What changed in the watched collection since the last batch, in
-    /// order.
-    Changes(Vec<PimChange>),
+    /// What changed in a watched collection since its last batch.
+    Changes(PimChanges),
     /// How the watch's session fares.
     Session(PimWatchSession),
+}
+
+/// A batch of changes of one watched collection.
+#[derive(Clone, Debug)]
+pub struct PimChanges {
+    /// The domain of the collection.
+    pub domain: PimDomain,
+    /// The collection, as [`PimWatchCollection::name`] names it.
+    pub collection: String,
+    /// The changes, in order.
+    pub changes: Vec<PimChange>,
 }
 
 /// One change in a watched collection, keyed by the backend's id.
@@ -79,9 +91,10 @@ pub enum PimChange {
 /// A step of the watch's session.
 #[derive(Debug)]
 pub enum PimWatchSession {
-    /// The session opened; the binding reads the collection.
+    /// The session opened; the binding reads the collections. Not told of
+    /// a session renewed ([`PimWatchEnd::Renew`]).
     Opened,
-    /// The collection read, the binding waits for changes.
+    /// The collections read, the binding waits for changes.
     Watching,
     /// The session failed; the watch tries again after `retry`.
     Lost {
@@ -92,11 +105,31 @@ pub enum PimWatchSession {
     },
 }
 
+/// How a watch that did not fail ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PimWatchEnd {
+    /// The host interrupted its wait.
+    Interrupted,
+    /// The session served the watch, then went stale (a connection closed
+    /// while it sat idle, a credential expired since): another one, its
+    /// secret resolved again, resumes from the cursor at once.
+    Renew,
+}
+
+/// One collection a watch follows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PimWatchCollection<'a> {
+    /// Its domain: a mailbox, an address book or a calendar.
+    pub domain: PimDomain,
+    /// Its name or its id, as the backend reads it.
+    pub name: &'a str,
+}
+
 /// What a watch follows.
 #[derive(Clone, Debug)]
 pub struct PimWatchParams<'a> {
-    /// The collection: a mailbox, an address book, a calendar.
-    pub collection: &'a str,
+    /// The collections, watched on one session.
+    pub collections: &'a [PimWatchCollection<'a>],
     /// Read again every so often instead of waiting for the server, for a
     /// server whose own notification cannot be trusted; `None` waits.
     pub poll: Option<Duration>,
@@ -133,14 +166,24 @@ pub trait PimWatchIo: Yields<ProcessExec> + TimeIo + Emits<PimEvent> {}
 
 impl<V: Yields<ProcessExec> + TimeIo + Emits<PimEvent>> PimWatchIo for V {}
 
-/// A binding's watch of one collection, on the session the caller lends.
+/// A binding's watch of the collections it is given, on the session the
+/// caller lends; one that cannot follow them all on one session (IMAP, more
+/// than one mailbox) fails coded [`Unsupported`](PimErrorCode::Unsupported).
 ///
-/// It runs until the host interrupts its wait, returning `Ok`, or fails. It
-/// emits [`PimWatchSession::Watching`] once the collection is read, then
-/// each batch of changes as [`PimEvent::Changes`], applied to the cursor
-/// once emitted, so the cursor accounts for every change handed over
-/// however the watch ends. Given `None`, it reads the collection and sets
-/// the cursor, emitting nothing; given a cursor the backend no longer
+/// It runs until the host interrupts its wait
+/// ([`PimWatchEnd::Interrupted`]), or fails. A binding whose session serves
+/// one request after another ends with [`PimWatchEnd::Renew`] instead of
+/// failing when the session that already served this watch went stale; it
+/// SHALL fail when a session served nothing yet, so that two renewals never
+/// follow each other without a reading between them.
+///
+/// It emits [`PimWatchSession::Watching`] once the collections are read,
+/// then each batch of changes as [`PimEvent::Changes`], applied to the
+/// cursor once emitted, so the cursor accounts for every change handed over
+/// however the watch ends. The cursor is the binding's alone: it takes it
+/// away before failing when the failure tells it no longer stands, and
+/// keeps it otherwise. Given `None`, it reads the collections and sets the
+/// cursor, emitting nothing; given a cursor the backend no longer
 /// follows from, it reads the collection again, never failing for it, and
 /// emits the difference when the ids of the old cursor still name the same
 /// items (an expired JMAP state, a DAV sync token), or takes the reading
@@ -151,34 +194,34 @@ impl<V: Yields<ProcessExec> + TimeIo + Emits<PimEvent>> PimWatchIo for V {}
 /// Its futures are `Send`; [`PimWatchLocal`] is the variant for a backend
 /// whose are not, which every implementer of this one gets.
 pub trait PimWatch<V>: PimBackend<Session: Send> + Send + Sync {
-    /// What the binding knows of the collection, the caller's to keep.
+    /// What the binding knows of the collections, the caller's to keep.
     type Cursor: Send;
 
-    /// Watches `params.collection` from `cursor`.
+    /// Watches `params.collections` from `cursor`.
     fn watch(
         &self,
         io: Io<V>,
         session: &mut Self::Session,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> impl Future<Output = Result<()>> + Send;
+    ) -> impl Future<Output = Result<PimWatchEnd>> + Send;
 }
 
 /// [`PimWatch`] for a backend whose futures are not `Send`, run by
 /// blocking hosts only.
 #[allow(async_fn_in_trait)]
 pub trait PimWatchLocal<V>: PimBackend {
-    /// What the binding knows of the collection.
+    /// What the binding knows of the collections.
     type Cursor;
 
-    /// Watches `params.collection` from `cursor`, as [`PimWatch::watch`].
+    /// Watches `params.collections` from `cursor`, as [`PimWatch::watch`].
     async fn watch(
         &self,
         io: Io<V>,
         session: &mut Self::Session,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> Result<()>;
+    ) -> Result<PimWatchEnd>;
 }
 
 impl<V, T: PimWatch<V>> PimWatchLocal<V> for T {
@@ -190,38 +233,8 @@ impl<V, T: PimWatch<V>> PimWatchLocal<V> for T {
         session: &mut Self::Session,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<Self::Cursor>,
-    ) -> Result<()> {
+    ) -> Result<PimWatchEnd> {
         PimWatch::watch(self, io, session, params, cursor).await
-    }
-}
-
-/// What a watch does after a failure.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Retry {
-    /// Tries again from the cursor.
-    Resume,
-    /// Tries again from a new reading of the collection.
-    Rebase,
-    /// Gives up, the failure returned.
-    Stop,
-}
-
-impl Retry {
-    /// The step after a failure coded `code`, `opened` telling whether the
-    /// session had opened.
-    ///
-    /// A failed opening reads nothing, so it keeps the cursor. A watch
-    /// keeps it when the connection was lost or the backend asked to wait,
-    /// and drops it after a refusal.
-    fn after(opened: bool, code: PimErrorCode) -> Self {
-        match (opened, code) {
-            (_, PimErrorCode::Unsupported) => Self::Stop,
-            (false, _) => Self::Resume,
-            (true, PimErrorCode::Disconnected | PimErrorCode::RateLimited | PimErrorCode::Busy) => {
-                Self::Resume
-            }
-            (true, _) => Self::Rebase,
-        }
     }
 }
 
@@ -263,27 +276,29 @@ macro_rules! pim_watch {
 
             loop {
                 let started = io.now().await;
+                let mut renewed = false;
 
-                let (opened, err) = match $session::open(endpoint, io, memo).await {
-                    Err(err) => (false, err),
-                    Ok(()) => {
+                let err = loop {
+                    if let Err(err) = $session::open(endpoint, io, memo).await {
+                        break err;
+                    }
+
+                    if !renewed {
                         io.emit(PimEvent::Session(PimWatchSession::Opened)).await;
+                    }
 
-                        match $watch::watch(endpoint, io, memo, params, cursor).await {
-                            Ok(()) => return Ok(()),
-                            Err(err) => (true, err),
-                        }
+                    match $watch::watch(endpoint, io, memo, params, cursor).await {
+                        Ok(PimWatchEnd::Interrupted) => return Ok(()),
+                        Ok(PimWatchEnd::Renew) => renewed = true,
+                        Err(err) => break err,
                     }
                 };
 
-                let lived = io.now().await.saturating_sub(started);
-
-                match Retry::after(opened, err.code) {
-                    Retry::Stop => return Err(err),
-                    Retry::Rebase => *cursor = None,
-                    Retry::Resume => {}
+                if let PimErrorCode::Unsupported = err.code {
+                    return Err(err);
                 }
 
+                let lived = io.now().await.saturating_sub(started);
                 let retry = backoff.next(&opts, lived);
                 let lost = PimWatchSession::Lost { error: err, retry };
                 io.emit(PimEvent::Session(lost)).await;
@@ -297,21 +312,23 @@ macro_rules! pim_watch {
 }
 
 pim_watch!(
-    /// Watches `params.collection` on `endpoint` until the host interrupts
+    /// Watches `params.collections` on `endpoint` until the host interrupts
     /// it, `Ok` then, or a failure coded
     /// [`Unsupported`](PimErrorCode::Unsupported).
     ///
     /// Each try opens the session through the endpoint, the secret read
     /// from `memo` or resolved there, emits [`PimWatchSession::Opened`],
-    /// and runs the binding's watch from `cursor`. After a failure, the
-    /// cursor is kept when the opening failed or the watch failed coded
-    /// [`Disconnected`](PimErrorCode::Disconnected),
-    /// [`RateLimited`](PimErrorCode::RateLimited) or
-    /// [`Busy`](PimErrorCode::Busy), and dropped for a new reading
-    /// otherwise; the watch emits [`PimWatchSession::Lost`] and sleeps
-    /// before the next try, the delay doubling from `opts.floor` to
-    /// `opts.ceiling`, back at the floor after a session that lived
-    /// `opts.healthy`. A refused secret is tried again likewise.
+    /// and runs the binding's watch from `cursor`, which the binding alone
+    /// moves or takes away. After a failure, the watch emits
+    /// [`PimWatchSession::Lost`] and sleeps before the next try, the delay
+    /// doubling from `opts.floor` to `opts.ceiling`, back at the floor
+    /// after a session that lived `opts.healthy`. A refused secret is tried
+    /// again likewise.
+    ///
+    /// A session the binding asks to renew ([`PimWatchEnd::Renew`]) is
+    /// opened again at once, its secret resolved again, neither `Lost` nor
+    /// `Opened` emitted, and counts as the same one; failing to open, it is
+    /// lost.
     ///
     /// Its future is `Send`; [`pim_watch_local`] is the variant for an
     /// endpoint whose futures are not.
@@ -349,11 +366,13 @@ mod tests {
         vocab,
         vocab::{Emits, Yields},
     };
-    use io_process::ProcessExec;
+    use io_process::{ProcessExec, ProcessOutput};
     use io_time::{TimeNow, TimeSleep};
+    use pimalaya_config::{command::CommandConfig, secret::Secret};
     use secrecy::SecretString;
 
     use crate::{
+        capability::PimDomain,
         endpoint::{PimEndpoint, PimMemo},
         error::{PimError, PimErrorCode, Result},
         session::{PimBackend, PimSessionOpen},
@@ -369,12 +388,15 @@ mod tests {
         events: PimEvent
     }
 
-    /// A binding whose first watch hands one arrival over then loses its
-    /// connection, whose second is refused, and whose third stops.
+    /// A binding whose first watch hands one arrival over then asks for
+    /// another session, whose second loses its connection, whose third is
+    /// refused and takes its cursor away, and whose fourth stops; its
+    /// sessions opened are counted.
     #[derive(Default)]
     struct Steps {
+        opened: AtomicUsize,
         calls: AtomicUsize,
-        cursors: [AtomicUsize; 3],
+        cursors: [AtomicUsize; 4],
     }
 
     impl PimBackend for Steps {
@@ -383,6 +405,7 @@ mod tests {
 
     impl<V> PimSessionOpen<V> for Steps {
         async fn session_open(&self, _: Io<V>, _: Option<SecretString>) -> Result<()> {
+            self.opened.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
 
@@ -400,27 +423,35 @@ mod tests {
             (): &mut (),
             _: &PimWatchParams<'_>,
             cursor: &mut Option<usize>,
-        ) -> Result<()> {
+        ) -> Result<PimWatchEnd> {
             let call = self.calls.fetch_add(1, Ordering::Relaxed);
             self.cursors[call].store(cursor.map_or(0, |n| n + 1), Ordering::Relaxed);
             io.emit(PimEvent::Session(PimWatchSession::Watching)).await;
 
             match call {
                 0 => {
-                    let added = vec![PimChange::Added(String::from("7"))];
+                    let added = PimChanges {
+                        domain: PimDomain::Mail,
+                        collection: String::from("INBOX"),
+                        changes: vec![PimChange::Added(String::from("7"))],
+                    };
                     io.emit(PimEvent::Changes(added)).await;
                     *cursor = Some(7);
-                    Err(PimError::new(PimErrorCode::Disconnected, "eof"))
+                    Ok(PimWatchEnd::Renew)
                 }
-                1 => Err(PimError::new(PimErrorCode::MailboxNotFound, "gone")),
-                _ => Ok(()),
+                1 => Err(PimError::new(PimErrorCode::Disconnected, "eof")),
+                2 => {
+                    *cursor = None;
+                    Err(PimError::new(PimErrorCode::MailboxNotFound, "gone"))
+                }
+                _ => Ok(PimWatchEnd::Interrupted),
             }
         }
     }
 
     fn named(event: PimEvent) -> String {
         match event {
-            PimEvent::Changes(changes) => format!("changes {}", changes.len()),
+            PimEvent::Changes(batch) => format!("changes {}", batch.changes.len()),
             PimEvent::Session(PimWatchSession::Opened) => "opened".to_string(),
             PimEvent::Session(PimWatchSession::Watching) => "watching".to_string(),
             PimEvent::Session(PimWatchSession::Lost { error, retry }) => {
@@ -429,12 +460,22 @@ mod tests {
         }
     }
 
+    /// A session renewed opens again at once, telling nothing but that it
+    /// watches, and resolves its secret again; a session lost waits the
+    /// delay; the cursor is the binding's, kept or taken away as it leaves
+    /// it.
     #[test]
-    fn a_watch_resumes_after_a_lost_connection_and_rebases_after_a_refusal() {
-        let mut endpoint = PimEndpoint::new(Steps::default(), None);
+    fn a_watch_renews_silently_and_retries_from_the_cursor_left() {
+        let command = CommandConfig::Shell(String::from("pass show test"));
+        let secret = Secret::Command(command);
+        let mut endpoint = PimEndpoint::new(Steps::default(), Some(secret));
         let (mut memo, mut cursor) = (PimMemo::new(), None);
+        let inbox = PimWatchCollection {
+            domain: PimDomain::Mail,
+            name: "INBOX",
+        };
         let params = PimWatchParams {
-            collection: "INBOX",
+            collections: &[inbox],
             poll: None,
             idle: None,
         };
@@ -443,9 +484,12 @@ mod tests {
         assert!(output.is_ok());
         assert_eq!(
             [
+                "secret",
                 "opened",
                 "watching",
                 "changes 1",
+                "secret",
+                "watching",
                 "lost disconnected 2",
                 "opened",
                 "watching",
@@ -459,12 +503,62 @@ mod tests {
 
         let cursors = endpoint.config.cursors.each_ref();
         let cursors = cursors.map(|cursor| cursor.load(Ordering::Relaxed));
-        assert_eq!([0, 8, 0], cursors);
+        assert_eq!([0, 8, 8, 0], cursors);
+        assert_eq!(4, endpoint.config.opened.load(Ordering::Relaxed));
     }
 
-    /// Runs the watch, the clock at zero and every sleep let through.
-    fn run(
-        endpoint: &mut PimEndpoint<Steps>,
+    /// A watch the backend does not serve is returned, nothing tried
+    /// again.
+    #[test]
+    fn an_unsupported_watch_stops() {
+        struct Refusing;
+
+        impl PimBackend for Refusing {
+            type Session = ();
+        }
+
+        impl<V> PimSessionOpen<V> for Refusing {
+            async fn session_open(&self, _: Io<V>, _: Option<SecretString>) -> Result<()> {
+                Ok(())
+            }
+
+            async fn session_close(&self, _: Io<V>, (): ()) -> Result<()> {
+                Ok(())
+            }
+        }
+
+        impl<V> PimWatch<V> for Refusing {
+            type Cursor = usize;
+
+            async fn watch(
+                &self,
+                _: Io<V>,
+                (): &mut (),
+                _: &PimWatchParams<'_>,
+                _: &mut Option<usize>,
+            ) -> Result<PimWatchEnd> {
+                Err(PimError::new(PimErrorCode::Unsupported, "no watch"))
+            }
+        }
+
+        let mut endpoint = PimEndpoint::new(Refusing, None);
+        let params = PimWatchParams {
+            collections: &[],
+            poll: None,
+            idle: None,
+        };
+        let (output, seen, slept) = run(&mut endpoint, &mut PimMemo::new(), &params, &mut Some(1));
+
+        assert_eq!("unsupported", output.unwrap_err().code.name());
+        assert_eq!(["opened"], seen[..]);
+        assert!(slept.is_empty());
+    }
+
+    /// Runs the watch, the clock at zero, every sleep let through and
+    /// every command answered, named among the events: its output, the
+    /// events and the seconds slept.
+    fn run<C: PimSessionOpen<Hand> + PimWatch<Hand, Cursor = usize>>(
+        endpoint: &mut PimEndpoint<C>,
         memo: &mut PimMemo,
         params: &PimWatchParams<'_>,
         cursor: &mut Option<usize>,
@@ -486,7 +580,15 @@ mod tests {
                         slept.push(delay.as_secs());
                         answer.reply(<Hand as Yields<TimeSleep>>::reply(Ok(())));
                     }
-                    HandYield::Exec(_) => panic!("no secret to resolve"),
+                    HandYield::Exec(_) => {
+                        seen.push(String::from("secret"));
+                        let output = ProcessOutput {
+                            status: Some(0),
+                            stdout: b"good".to_vec(),
+                            stderr: Vec::new(),
+                        };
+                        answer.reply(<Hand as Yields<ProcessExec>>::reply(output));
+                    }
                 },
                 PumpState::Complete(output) => break output,
             }
@@ -500,46 +602,6 @@ mod tests {
         ceiling: Duration::from_secs(300),
         healthy: Duration::from_secs(60),
     };
-
-    #[test]
-    fn a_lost_connection_or_a_wait_asked_keeps_the_cursor() {
-        for code in [
-            PimErrorCode::Disconnected,
-            PimErrorCode::RateLimited,
-            PimErrorCode::Busy,
-        ] {
-            assert_eq!(Retry::Resume, Retry::after(true, code), "{code:?}");
-        }
-    }
-
-    #[test]
-    fn a_refusal_while_watching_takes_a_new_reading() {
-        for code in [
-            PimErrorCode::MailboxNotFound,
-            PimErrorCode::Backend,
-            PimErrorCode::PermissionDenied,
-            PimErrorCode::Session,
-        ] {
-            assert_eq!(Retry::Rebase, Retry::after(true, code), "{code:?}");
-        }
-    }
-
-    #[test]
-    fn a_failed_opening_keeps_the_cursor_a_refused_secret_included() {
-        for code in [
-            PimErrorCode::Secret,
-            PimErrorCode::Session,
-            PimErrorCode::Disconnected,
-        ] {
-            assert_eq!(Retry::Resume, Retry::after(false, code), "{code:?}");
-        }
-    }
-
-    #[test]
-    fn an_unsupported_watch_stops() {
-        assert_eq!(Retry::Stop, Retry::after(true, PimErrorCode::Unsupported));
-        assert_eq!(Retry::Stop, Retry::after(false, PimErrorCode::Unsupported));
-    }
 
     #[test]
     fn the_delay_doubles_up_to_the_ceiling() {

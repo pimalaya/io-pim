@@ -15,8 +15,8 @@ change: the-family-on-endpoints
 - [ ] Android: relock
 - [x] Carillon: mail sessions on endpoints (imap, jmap, gmail, msgraph, maildir); carillon 5428f9f, pushed (2026-12-22)
 - [x] R6 watch: decided in the brainstorm of 2026-12-22 (r6-c5.md); io-free events, io-pim `pim_watch`, io-imap watch, Carillon IMAP watch, signed and pushed (2026-12-22)
-- [ ] JMAP watch through `pim_watch`: written, uncommitted, four divergences from v1.0.0 to fix first (handoff-2026-12-22.md)
-- [ ] Sync: one `changes` capability, revisions, conditional writes, id mapping; brainstorm open (handoff-2026-12-22.md)
+- [x] JMAP watch through `pim_watch`, several collections on one session, silent renewal; io-pim, io-imap, io-jmap and Carillon committed locally with path pins (2026-12-24), not pushed
+- [ ] Sync: `enumerate`, `fetch` and conditional writes modelled on io-pimdir's `PimdirRemote`, rather than one `changes` capability (r6-c5.md, "Decisions of 2026-12-24"); postponed by the owner, the proposal to write first
 - [ ] io-pim: contacts domain; first binding (io-webdav CardDAV); io-pim-backends variant
 - [ ] Cardamum on endpoints, parity with v1.0.0
 - [ ] Contacts bindings by repetition: io-vdir, io-gpeople, io-jmap, io-msgraph, io-pimdir
