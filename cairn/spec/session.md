@@ -39,7 +39,7 @@ The session a backend keeps between calls, and what an application keeps across 
 
 ### Requirement: Clients run in series or in parallel
 
-`PimClient` SHALL pair an app with its backends, the sessions living in the app that opened them; in series one client serves one use. Behind `std`, `PimPool` SHALL lend interchangeable clients, each with its own app, to threads or async tasks, opening one when none is idle.
+`PimClient` SHALL pair an app with its backends, the sessions living in the state of the app that opened them (its streams and buffers, which a host may lend to one app after another); in series one client serves one use. Behind `std`, `PimPool` SHALL lend interchangeable clients, each with its own app, to threads or async tasks, opening one when none is idle.
 
 #### Scenario: A pool on four threads
 - GIVEN a pool of IMAP clients whose secret is a command

@@ -62,6 +62,14 @@
 //! asks for a fresh one. [`run::PimRun::watch`] runs it on an app, whose
 //! events module is handed the events.
 //!
+//! ## Sync
+//!
+//! A binding lists a collection for a caller keeping a copy of it
+//! ([`sync::PimSync`]): a page of everything or what changed since a
+//! checkpoint, then the bodies missing, handed over in pieces. An endpoint
+//! runs it ([`sync::PimEndpointSync`]); comparing and merging are the
+//! caller's.
+//!
 //! ## Backends
 //!
 //! An application lists its endpoints in an enum
@@ -128,4 +136,5 @@ pub mod pool;
 pub mod run;
 pub mod sasl;
 pub mod session;
+pub mod sync;
 pub mod watch;

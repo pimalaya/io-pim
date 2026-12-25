@@ -112,7 +112,21 @@ Each step ends with both versions of Neverest, v1.0.0 and the new one, run side 
 
 io-pimdir's engine on io-free (R8), a JMAP sync (Neverest has none), and the collections themselves (creating, renaming, roles), which are read against the existing capabilities at step 2.
 
-## To decide by the owner
+## Decided on 2026-12-25
+
+The owner accepted the proposal and its names, and asked for steps 1 to 3 at once, the merge of `coroutine-v2` following. What the code settled against the text above:
+
+- **`PimMessagesDone::ids` waits.** It breaks every literal of the struct, and Neverest keeps its own move, which reads `COPYUID` already. Android's moves are the first to need it.
+- **A session outlives a failed page.** Closing it, as a capability does, would reconnect after each refused collection. It closes once lost.
+- **A fourth listing, `Items`**, names items by id: Neverest reads again what names a message it holds without a summary.
+- **An item carries no body.** A card's comes through `fetch`, as a message's: one path, and none held whole by the listing. `Envelope`, for Graph, comes with Graph.
+- **The body requests are io-pim's own**, `PimSyncBody`. io-imap keeps `ImapMessageBody` for its streamed APPEND.
+- **A DAV page is one report**, the token of a truncated one being its cursor, so that a throttled report is sent again alone.
+- **Neverest keeps `Client` and `Pool`**: only its IMAP and DAV clients moved. Its writes stay the libraries' commands, on the session of the endpoint.
+
+Left to settle before the next backends: how a batch is planned by the sizes stored (Gmail, Graph), and pacing.
+
+## Questions asked of the owner
 
 1. **Order against the merge of `coroutine-v2`.** Recommended: merge first, sync on `master` after. The price is one more breaking release of the bindings.
 2. **The name** `PimSync`, with `enumerate` and `fetch`.

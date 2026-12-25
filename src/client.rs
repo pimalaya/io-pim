@@ -8,8 +8,8 @@
 use crate::backends::PimBackends;
 
 /// An app, holding the host's state (streams, buffers), and the backends
-/// whose sessions live in it; a session runs only on the app that opened
-/// it.
+/// whose sessions live in it; a session runs only over the state it was
+/// opened on, which a host may lend to one app after another.
 pub struct PimClient<R, B> {
     /// The app.
     pub app: R,

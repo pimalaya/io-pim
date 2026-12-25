@@ -10,7 +10,7 @@
 //! two variants like the capabilities, which an enum of endpoints
 //! delegates ([`pim_backend!`](crate::pim_backend)).
 
-use alloc::collections::BTreeMap;
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use core::mem;
 
 use io_free::{io::Io, vocab::Yields};
@@ -51,6 +51,10 @@ use crate::{
         vacation::{PimVacationGet, PimVacationGetLocal, PimVacationSet, PimVacationSetLocal},
     },
     session::{PimBackend, PimSession, PimSessionOpen, PimSessionOpenLocal},
+    sync::{
+        PimEndpointSync, PimEndpointSyncLocal, PimSync, PimSyncFetchParams, PimSyncHeads,
+        PimSyncListed, PimSyncLocal, PimSyncParams,
+    },
     watch::{PimWatch, PimWatchEnd, PimWatchLocal, PimWatchParams},
 };
 
@@ -434,6 +438,64 @@ where
         output
     }
 }
+
+macro_rules! endpoint_sync {
+    ($trait:ident, $sync:ident, $open:ident, $ready:ident, $settle:ident) => {
+        impl<V, C> $trait<V> for PimEndpoint<C>
+        where
+            V: Yields<ProcessExec>,
+            C: $open<V> + $sync<V>,
+        {
+            fn heads(&self) -> Option<PimSyncHeads> {
+                let session = self.session.as_ref()?;
+                Some(<C as $sync<V>>::heads(&self.config, session))
+            }
+
+            async fn enumerate(
+                &mut self,
+                io: Io<V>,
+                memo: &mut PimMemo,
+                params: &PimSyncParams<'_>,
+            ) -> Result<PimSyncListed> {
+                self.$ready(io, memo).await?;
+                let output = match &mut self.session {
+                    Some(session) => {
+                        <C as $sync<V>>::enumerate(&self.config, io, session, params).await
+                    }
+                    None => Err(session_gone()),
+                };
+                self.$settle(io, true).await;
+                output
+            }
+
+            async fn fetch(
+                &mut self,
+                io: Io<V>,
+                memo: &mut PimMemo,
+                params: &PimSyncFetchParams<'_>,
+            ) -> Result<Vec<String>> {
+                self.$ready(io, memo).await?;
+                let output = match &mut self.session {
+                    Some(session) => {
+                        <C as $sync<V>>::fetch(&self.config, io, session, params).await
+                    }
+                    None => Err(session_gone()),
+                };
+                self.$settle(io, true).await;
+                output
+            }
+        }
+    };
+}
+
+endpoint_sync!(PimEndpointSync, PimSync, PimSessionOpen, ready, settle);
+endpoint_sync!(
+    PimEndpointSyncLocal,
+    PimSyncLocal,
+    PimSessionOpenLocal,
+    ready_local,
+    settle_local
+);
 
 /// Declares, for each capability of the list, the endpoint trait in its
 /// two variants and their impls on [`PimEndpoint`].
