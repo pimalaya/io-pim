@@ -9,14 +9,14 @@ change: the-family-on-endpoints
 - [x] Owner answers R1 to R5, R7, R8 (2026-12-20, two rounds)
 - [x] R6: decide how watch and sync run, from how Himalaya runs its sessions; written to r6-c5.md on 2026-12-21, the owner to confirm
 - [ ] L0: Himalaya's in-flight work committed, pimalaya-cli committed, `coroutine-v2` merged, io-pim and io-pim-backends tagged
-- [ ] Ortie: relock, pimalaya-cli followed
+- [x] Ortie: relock, pimalaya-cli followed (2026-12-25, committed locally)
 - [ ] Carillon: relock (io-maildir's time and env requests, `TimeYield::Wall`)
 - [ ] Neverest: relock
 - [ ] Android: relock
 - [x] Carillon: mail sessions on endpoints (imap, jmap, gmail, msgraph, maildir); carillon 5428f9f, pushed (2026-12-22)
 - [x] R6 watch: decided in the brainstorm of 2026-12-22 (r6-c5.md); io-free events, io-pim `pim_watch`, io-imap watch, Carillon IMAP watch, signed and pushed (2026-12-22)
 - [x] JMAP watch through `pim_watch`, several collections on one session, silent renewal; io-pim, io-imap, io-jmap and Carillon, pushed (2026-12-24)
-- [ ] Sync: `enumerate`, `fetch` and conditional writes modelled on io-pimdir's `PimdirRemote`, rather than one `changes` capability (r6-c5.md, "Decisions of 2026-12-24"); postponed by the owner, the proposal to write first
+- [ ] Sync: proposal written on 2026-12-25 from a prototype, for the owner to read (cairn/changes/a-sync-on-endpoints)
 - [ ] io-pim: contacts domain; first binding (io-webdav CardDAV); io-pim-backends variant
 - [ ] Cardamum on endpoints, parity with v1.0.0
 - [ ] Contacts bindings by repetition: io-vdir, io-gpeople, io-jmap, io-msgraph, io-pimdir
