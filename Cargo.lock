@@ -126,7 +126,7 @@ dependencies = [
 [[package]]
 name = "io-env"
 version = "0.1.0"
-source = "git+https://github.com/pimalaya/io-env?branch=master#ad3cdc10fed88752e8b43ca5ef2c32132a1a1782"
+source = "git+https://github.com/pimalaya/io-env?branch=master#7c166916fed133177a35e763cd3a644a63431d4b"
 dependencies = [
  "io-free",
 ]
@@ -177,11 +177,11 @@ dependencies = [
 [[package]]
 name = "io-sasl"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b74074034a8b5a55a08c4effb9d71c64ecea0617865cdcecde04721ffd877075"
+source = "git+https://github.com/pimalaya/io-sasl?branch=coroutine-v2#183834693d7721172fbe35d4bd0618d2941750ce"
 dependencies = [
  "base64-codec",
  "hmac",
+ "io-free",
  "log",
  "pbkdf2",
  "secrecy",
@@ -256,7 +256,7 @@ dependencies = [
 [[package]]
 name = "pimalaya-config"
 version = "0.6.0"
-source = "git+https://github.com/pimalaya/config?branch=coroutine-v2#34a32133b2e612f7259f2757c549dab4cca665c6"
+source = "git+https://github.com/pimalaya/config?branch=coroutine-v2#a6cdb3e08bb593d84e895510a9efb4a3978cecc5"
 dependencies = [
  "io-env",
  "io-free",
